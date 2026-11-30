@@ -1,6 +1,6 @@
 /* VI-Patch Payload -- applies VI-Patch patches to Grand Theft Auto VI (PPSA38500 v01.002.001) without PS Patch System.
  *
- * Patches: 60 FPS, First person (R3 + D-pad Right), No Vignette, No depth of field, No Motion Blur, Skip intro logos, Weather fix.
+ * Patches: 60 FPS, First person (L3 + Triangle), No Vignette, No depth of field, No Motion Blur, Skip intro logos, Weather fix.
  *
  * Send it BEFORE starting the game (needed for Skip intro logos). 1.6 stays running (until rest mode / power off):
  * at every GTA VI launch it reads vipatch.txt, checks the original 01.002.001 bytes of every line, writes each patch
@@ -159,7 +159,7 @@ static void load_config(int n) {
                        "# 1080p = render at 1080p instead of 1440p (use with 60 FPS for a steadier frame rate).\n"
                        "# 40 FPS needs 120 Hz output (PS Patch System running with 120 Hz forced on); on 60 Hz it gives 20.\n"
                        "# Use 60 FPS OR 40 FPS, not both.\n"
-                       "# First person: R3 + D-pad Right. No clothing: R3 + D-pad Down. Freecam: R3 + D-pad Left.\n"
+                       "# First person: L3 + Triangle. No clothing: R3 + D-pad Down. Freecam: R3 + D-pad Left.\n"
                        "# FOV: field of view from fov.txt (third person, fov=150), changed live while you play.\n\n");
             for (int i = 0; i < n; i++) fprintf(f, "%s=%d\n", GROUPS[i].name, GROUPS[i].def);
             fclose(f);

@@ -102,9 +102,9 @@
       <Line Type="bytes" Address="0x018e749f" Value="89d16690" />
     </PatchList>
   </Metadata>
-  <Metadata Title="Grand Theft Auto VI" Name="First person" Note="Press R3 + D-pad Right to switch between first and third person." Author="ZiZc3" PatchVer="1.0" AppVer="01.002.001" AppElf="eboot.bin">
+  <Metadata Title="Grand Theft Auto VI" Name="First person" Note="Press L3 + Triangle to switch between first and third person." Author="ZiZc3" PatchVer="1.0" AppVer="01.002.001" AppElf="eboot.bin">
     <PatchList>
-      <Line Type="bytes" Address="0x093692e0" Value="8b839800000080bbd4000000010f845b5ac5fb48837d80000f845a4dc5fb80bbd0000000000f854d4dc5fb6683bbd6000000000f853f4dc5fb8b0d41a30f0581e10024000081f9002400000f85274dc5fb8b0d2da30f0581e10024000081f9002400000f840f4dc5fb810d11a30f050024000085c00f84935bc5fb83f8020f85f44cc5fb48b9000000000200000048898b9800000031c0e9dc4cc5fb" />
+      <Line Type="bytes" Address="0x093692e0" Value="8b839800000080bbd4000000010f845b5ac5fb48837d80000f845a4dc5fb80bbd0000000000f854d4dc5fb6683bbd6000000000f853f4dc5fb8b0d41a30f0581e11002000081f9100200000f85274dc5fb8b0d2da30f0581e11002000081f9100200000f840f4dc5fb810d11a30f051002000085c00f84935bc5fb83f8020f85f44cc5fb48b9000000000200000048898b9800000031c0e9dc4cc5fb" />
       <Line Type="bytes" Address="0x04fbe045" Value="e996b23a049090909090909090909090909090" />
     </PatchList>
   </Metadata>
