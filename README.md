@@ -40,7 +40,7 @@ VI-Patch is a set of patches for Grand Theft Auto VI. Use them with [PS Patch Sy
 
 - **Close game fix**: fixes the hang and the `CE-108255-1` error when you close the game. Made by [Eizovoid](https://github.com/Eizovoid/gta-vi-ps5-patches).
 
-- **First person**: press **R3** + **D-pad Right** to switch between first and third person. FOV can be change using the Unlock hidden settings patch.
+- **First person**: press **L3** + **Triangle** to switch between first and third person on **01.002.001**. FOV can be change using the Unlock hidden settings patch.
 
 - **Skip intro logos**: the Rockstar logo movie is skipped, so the game goes straight to loading.
 
