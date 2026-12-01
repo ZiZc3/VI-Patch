@@ -50,6 +50,10 @@ VI-Patch is a set of patches for Grand Theft Auto VI. Use them with [PS Patch Sy
 
 - **Custom radio**: a new **Custom** station in the radio wheel that plays **your own music**. Put **MP3, FLAC, OGG or WAV** files in `/data/vi-patch/radio/` or create a folder called `radio` on a USB drive and use it. In a car, open radio menu and pick **Custom** its has no icon. **L3** + **D-pad Right / Left** = next / previous song. New songs are found every time the game starts.
 
+- **Custom radio as a live station** (optional `viradio.elf` payload, [src/radio/viradio](src/radio/viradio)): Custom becomes **The Vault**, a station that keeps broadcasting while you don't listen, plays in the car and on foot, keeps playing muffled and fading when you get out, holds in the pause menu, brings every song to the same loudness as the game's stations and shows the song on air in the radio wheel. **R2 / L2** in the wheel skip songs. Install and details in its README.
+
+  <img src="images/viradio/wheel.jpg" width="520" alt="The radio wheel on The Vault with the song on air">
+
 - **Unlock hidden settings**: shows the settings game hide in the menu. **Camera → First Person** field of view and in vehicles, head bob, camera auto level, first person in cover / vehicles / ragdoll, hood camera, underwater and **Controller → First Person Aim and Look** first-person look and aim sensitivity and acceleration, plus mouse settings.
 
 - **Third person FOV**: a wider or closer third-person view, set in `/data/vi-patch/fov.txt` and can be changed while you play.
