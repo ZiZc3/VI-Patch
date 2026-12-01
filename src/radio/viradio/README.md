@@ -31,16 +31,18 @@ The Vault's, instead of an empty box.
 - **Live label.** After a skip, the radio switched on, or a song ending while the open wheel is on the station, the
   wheel shows the new song at once (see "How the live label works").
 - **Rest mode.** Rest mode ends the speaker service. viradio notices within about 8 s and brings it back by starting
-  VI-Patch's player once (it injects the service), then takes over again.
+  VI-Patch's player once (it injects the service), then takes over again. It does the same when it starts and no
+  service answers, so it can also be loaded before the game.
 
 ## Install
 
 1. VI-Patch's **Custom radio** on, music in `/data/vi-patch/radio/` or `radio/` on a USB drive.
-2. Build `viradio.elf` (below) and load it, through the ELF loader (port 9021) or Payload Manager, any time after
-   VI-Patch: it stops VI-Patch's player and takes its place. Load it again after each jailbreak (or autoload it).
-3. For rest mode: put VI-Patch's player as a file at `/data/vi-patch/vi-radio.elf`, or name its path with `player=`.
-   viradio starts it through Payload Manager on port 8084. Without it everything else works; after rest mode the
-   station stays silent until VI-Patch's player runs again.
+2. Put VI-Patch's player as a file at `/data/vi-patch/vi-radio.elf` (or name its path with `player=`). viradio starts
+   it whenever no speaker service answers: straight to the ELF loader on 127.0.0.1:9021, which often does not listen
+   after rest mode, else through Payload Manager (port 8084), which only starts payloads from its own storage: its slot
+   `local/vi-radio`, which viradio uploads the file into first when it is missing.
+3. Build `viradio.elf` (below) and load it, through the ELF loader (port 9021) or Payload Manager. If VI-Patch's player
+   runs, viradio stops it and takes its place. Load it again after each jailbreak (or autoload it).
 
 Settings, in VI-Patch's `/data/vi-patch/radio/radio.txt` (read at start; VI-Patch's own lines are left alone):
 
@@ -49,7 +51,7 @@ Settings, in VI-Patch's `/data/vi-patch/radio/radio.txt` (read at start; VI-Patc
 | `volume=70` | VI-Patch's: the output volume, 0-100 (the VI-PATCH tab's Radio Volume row also works) |
 | `loudness=-16` | the level every song is brought to, in LUFS |
 | `wheel_refresh=0` | no live label in the open wheel (it then updates the next time the wheel opens) |
-| `player=/data/...` | where VI-Patch's `vi-radio.elf` is, for rest mode (default `/data/vi-patch/vi-radio.elf`) |
+| `player=/data/...` | where VI-Patch's `vi-radio.elf` is (default `/data/vi-patch/vi-radio.elf`) |
 
 Log: `/data/viradio/viradio.log` (kept across starts, starts over past 1 MB).
 

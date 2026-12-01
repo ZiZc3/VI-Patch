@@ -130,8 +130,9 @@ static void ports_release(void)
             close(*s[i]), *s[i] = -1;
 }
 
-/* Starts a payload through Payload Manager on this console (a POST carrying its request marker). 0 when it says ok. */
-static int pldmgr_load(const char *path)
+/* One request to Payload Manager on this console: a POST with its request marker and an optional body. 0 when it
+   answers 200. */
+static int pldmgr_post(const char *path, const void *body, size_t len)
 {
     int s = socket(AF_INET, SOCK_STREAM, 0);
     struct sockaddr_in a = {.sin_family = AF_INET, .sin_port = htons(8084), .sin_addr.s_addr = htonl(INADDR_LOOPBACK)};
@@ -142,49 +143,90 @@ static int pldmgr_load(const char *path)
     setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
     setsockopt(s, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
     int n = snprintf(b, sizeof(b),
-                     "POST /loadpayload:%s HTTP/1.1\r\nHost: 127.0.0.1:8084\r\nX-PLDMGR-Request: 1\r\n"
-                     "Content-Length: 0\r\nConnection: close\r\n\r\n",
-                     path);
+                     "POST %s HTTP/1.1\r\nHost: 127.0.0.1:8084\r\nX-PLDMGR-Request: 1\r\n"
+                     "Content-Type: application/octet-stream\r\nContent-Length: %zu\r\nConnection: close\r\n\r\n",
+                     path, len);
     ssize_t got = -1;
-    if (!connect(s, (struct sockaddr *)&a, sizeof(a)) && send(s, b, (size_t)n, 0) == n)
+    int sent = !connect(s, (struct sockaddr *)&a, sizeof(a)) && send(s, b, (size_t)n, 0) == n;
+    for (size_t off = 0; sent && off < len;)
+    {
+        ssize_t k = send(s, (const char *)body + off, len - off, 0);
+        sent = k > 0;
+        off += sent ? (size_t)k : 0;
+    }
+    if (sent)
         got = recv(s, b, sizeof(b) - 1, 0);
     close(s);
     if (got <= 0)
     {
-        lg("Payload Manager (127.0.0.1:8084) did not answer");
+        lg("Payload Manager (127.0.0.1:8084) did not answer %s", path);
         return -1;
     }
     b[got] = 0;
     b[strcspn(b, "\r\n")] = 0;
-    lg("Payload Manager: %s", b);
+    lg("Payload Manager %s: %s", path, b);
     return strstr(b, " 200") ? 0 : -1;
 }
 
-/* Rest mode ends the speaker service VI-Patch's player put into SceShellUI, and VI-Patch starts no new player while
-   viradio holds its lock port. When the service stops answering: hand the ports back, start VI-Patch's player (it
-   injects the service when none answers), and take over again as at start. The player is VI-Patch's own vi-radio.elf
-   as a file under /data (player= in radio.txt, default /data/vi-patch/vi-radio.elf), started through Payload Manager
-   (elfldr's 9021 is usually dead after rest mode, Payload Manager's 8084 is not). 0 when the service answers again. */
+/* Starts VI-Patch's player (vi-radio.elf, the file g_player): straight to the ELF loader on 127.0.0.1:9021 when it
+   listens (it often does not after rest mode), else through Payload Manager, which starts payloads only from its own
+   storage (/data/pldmgr) or USB: its slot local/vi-radio, uploaded there first when it is missing. 0 when one took it. */
 static char g_player[256] = "/data/vi-patch/vi-radio.elf";
+static int start_player(void)
+{
+    FILE *f = fopen(g_player, "rb");
+    long len = -1;
+    if (f && !fseek(f, 0, SEEK_END))
+        len = ftell(f);
+    char *elf = len > 0 ? malloc((size_t)len) : NULL;
+    if (!elf || fseek(f, 0, SEEK_SET) || fread(elf, 1, (size_t)len, f) != (size_t)len)
+    {
+        lg("no VI-Patch player at %s (player= in radio.txt)", g_player);
+        if (f)
+            fclose(f);
+        free(elf);
+        return -1;
+    }
+    fclose(f);
+    int rc = -1, s = socket(AF_INET, SOCK_STREAM, 0);
+    struct sockaddr_in a = {.sin_family = AF_INET, .sin_port = htons(9021), .sin_addr.s_addr = htonl(INADDR_LOOPBACK)};
+    if (s >= 0 && !connect(s, (struct sockaddr *)&a, sizeof(a)))
+    {
+        long off = 0;
+        for (ssize_t k; off < len && (k = send(s, elf + off, (size_t)(len - off), 0)) > 0;)
+            off += k;
+        rc = off == len ? 0 : -1;
+        lg("VI-Patch's player %s the ELF loader (%ld of %ld bytes)", rc ? "not fully sent to" : "sent to", off, len);
+    }
+    if (s >= 0)
+        close(s);
+    if (rc && pldmgr_post("/loadpayload:local/vi-radio", NULL, 0))
+        rc = pldmgr_post("/manage:upload?filename=vi-radio.elf&mode=replace", elf, (size_t)len)
+                 ? -1
+                 : pldmgr_post("/loadpayload:local/vi-radio", NULL, 0);
+    else
+        rc = 0;
+    free(elf);
+    return rc;
+}
+
+/* Rest mode ends the speaker service VI-Patch's player put into SceShellUI, and VI-Patch starts no new player while
+   viradio holds its lock port. When the service does not answer: hand the ports back, start VI-Patch's player (it
+   injects the service when none answers; player= in radio.txt, default /data/vi-patch/vi-radio.elf), and take over
+   again as at start. 0 when the service answers again. */
 static int config_volume(void);
 static int restore_service(void)
 {
-    lg("speaker service silent for %.0f s (rest mode?): bringing it back", audio_service_silent());
+    lg("speaker service not answering (rest mode?): bringing it back");
     config_volume(); /* player= may have changed */
     audio_reopen();
     ports_release(); /* rest mode can leave these dead too */
     int ok = audio_service_alive();
     if (ok)
         lg("only viradio's socket had died");
-    else
-    {
-        struct stat st;
-        if (stat(g_player, &st))
-            lg("no VI-Patch player at %s (player= in radio.txt)", g_player);
-        else if (!pldmgr_load(g_player))
-            for (int i = 0; i < 40 && !(ok = audio_service_alive()); i++)
-                usleep(200000); /* about 10 s: the player injects the service and waits for its PONG */
-    }
+    else if (!start_player())
+        for (int i = 0; i < 40 && !(ok = audio_service_alive()); i++)
+            usleep(250000); /* the player injects the service and waits for its PONG */
     if (ports_take())
     {
         lg("port 9118 stays busy after the restart");
@@ -411,11 +453,14 @@ int main(void)
         notify("viradio: another radio player is running");
         return 1;
     }
+    /* VI-Patch's player puts the speaker service into SceShellUI; without one (viradio started first, or after rest
+       mode) viradio starts that player itself, every 30 s until it answers */
     for (int i = 0; !audio_service_alive(); i++)
     {
-        if (i % 30 == 0)
-            lg("waiting for the speaker service on 9110 (VI-Patch's player starts it)");
-        sleep(1);
+        if (i == 5 || (i > 5 && i % 30 == 5))
+            restore_service();
+        else
+            sleep(1);
     }
     int n = audio_init(config_volume());
     lg("%d songs, volume %d", n, config_volume());
