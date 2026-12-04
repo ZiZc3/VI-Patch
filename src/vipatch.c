@@ -1550,14 +1550,17 @@ static int radio_wheel_open(uint64_t ro) {
 }
 static uint64_t g_ri_st;                      /* the unlocked Custom station (radio inject, set in ri_unlock) */
 static int g_rw_entry = -1;                   /* the radio wheel's highlighted entry; -1 = wheel closed / not known yet */
+static uint64_t g_rw_list;                    /* that entry event's list value, whole (the live label's own events need it) */
 static int wheel_custom_entry(void);
+static uint64_t lv_hop_station(void);
 static int wheel_on_custom(void) {
     uint8_t tf[2] = {0}, on = 0; uint64_t ro = 0, cur = 0, em = 0;
     if (!g_ri_st || rc_rd(g_base + RVA_TIMEFLAGS, tf, 2) || !(tf[0] & 0x04) || tf[1] || rc_rd(g_base + 0xDCEC6C0u, &ro, 8) || !ro ||
         !radio_wheel_open(ro)) { g_rw_entry = -1; g_rw_cb = 0; return 0; }
     int hl = wheel_custom_entry();            /* every poll while open: it follows the wheel's events */
     if (rc_rd(ro + 0xF68, &cur, 8) || rc_rd(ro + 0xF90, &em, 8) || rc_rd(ro + 0x1008, &on, 1)) return 0;
-    return hl && cur == g_ri_st && on == 1 && em;
+    /* the live label hop tunes to the neighbour for a moment (about 0.1 s): still Custom, so a skip pressed then counts */
+    return hl && cur && (cur == g_ri_st || cur == lv_hop_station()) && on == 1 && em;
 }
 static void rc_pad(void) {
     if (!g_game || g_rc_state != 2 || !g_rc_play) { g_pad_last = 0; return; }
@@ -1736,7 +1739,8 @@ static void ri_song(void) {
    rc_cap_install / rc_cap_poll at CAP_RES). Its string pointer goes to one of two buffers of ours in free bss, used in
    turn so the game never reads a half-written text: "Custom~n~<song>" while the radio is on (~n~ = the game's line
    break), "Custom" when off. The song name is the staging text vi-radio.elf writes (0xE7C6CC0). The wheel builds the
-   label when its selection changes, so a new song shows the next time the wheel moves onto Custom.
+   label when its selection changes, so a new song shows the next time the wheel moves onto Custom; with the wheel open
+   on Custom (a song ends, R2 / L2 skip) the live label below makes it build the label again.
    First wheel view: the object has been at VA 0x80616726D10 on every launch (lowbit); while the capture waits, it is
    checked (class + the rest of "Thrillbilly Mud Club Radio") and filled into the capture slot, so rc_cap_poll finishes
    before anyone opens the wheel. Not that object: the capture waits for the wheel as before. */
@@ -1842,7 +1846,11 @@ static void lv_unmute_tick(void) {      /* 1.5 s after the hop ended; at once wh
    Safer than the PR (lowbit's note: a player move during the hop could leave the wheel one selection behind):
    - starts only with the wheel open on Custom for 400 ms, the queue empty with its head unchanged for 400 ms (no wheel
      move), the pad held word unchanged 300 ms, L2 / R2 released, right stick centred (pad +0x40 / +0x44), and the
-     wheel's OWN last event (ring[head - 1]) = radio list + Custom's index (= the highlight is on Custom);
+     wheel's highlight on Custom. That was "the wheel's OWN last event (ring[head - 1]) = radio list + Custom's
+     index"; now it is the entry wheel_custom_entry() follows (#139), because turning the radio on with X in the wheel
+     queues a 0xB841988C event after the selection, and then no label was built again for a new song (R2 / L2 skip)
+     until the wheel moved (console 2026-12-04). The list value of our events is the one of the wheel's last entry
+     event, remembered with it;
    - each write (lv_push): queue re-read (count 0, same head / cap / ring, write index at head), slots written, re-read
      (still count 0) before the write index and count are set, then our last event checked in its slot; any difference =
      the wheel pushed: our events are not used / theirs stands;
@@ -1850,6 +1858,8 @@ static void lv_unmute_tick(void) {      /* 1.5 s after the hop ended; at once wh
    - verify: radio on the station of the wheel's last own event (W)? If not, ONE heal event for W, checked; still wrong =
      off for this game;
    - at most one hop per label text, 0.7 s apart; 2 failures = off for this game. Any read failing = nothing written.
+     The text of the last hop is forgotten while the wheel is not open on Custom (the wheel builds the label itself
+     when it comes back): next, away, previous = the first song's text again, and it used to get no hop;
    v2: the hop station plays OUR song while the hop runs (station bitmap, ri.c v2) and shows no song line (blank2.asm), so
    nothing of that station is heard or seen. Both events go in one write. On by default; radio.txt live_label=0 = off. */
 #define LV_EVENTS 0xE7688E0u
@@ -1865,7 +1875,8 @@ static struct {
     uint32_t pad_last, q_head, q_tail, q_cap, head0, idx, other;
     uint64_t entry, ring, neighbour, list; char done_for[RI_LBL_N];   /* list = the wheel's own value, copied */
 } g_lv;
-static void lv_reset(void) { memset(&g_lv, 0, sizeof g_lv); g_lv_cfg = -1; g_lv_off = 0; g_lv_req = 0; g_lv_prev[0] = 0; }
+static void lv_reset(void) { memset(&g_lv, 0, sizeof g_lv); g_lv_cfg = -1; g_lv_off = 0; g_lv_req = 0; g_lv_prev[0] = 0; g_rw_list = 0; }
+static uint64_t lv_hop_station(void) { return g_lv.stage ? g_lv.neighbour : 0; }
 static int lv_cfg(void) {
     if (g_lv_cfg >= 0) return g_lv_cfg;
     g_lv_cfg = 0;
@@ -1915,10 +1926,21 @@ static int wheel_custom_entry(void) {
             const lv_ev *e = &ev[(q.head + q.count + k) % q.cap];
             if (e->id != LV_SELECT) continue;
             if ((uint32_t)e->list == RW_TAB) g_rw_entry = -1;
-            else if ((uint32_t)e->list == LV_LIST) g_rw_entry = (int)e->index;
+            else if ((uint32_t)e->list == LV_LIST) { g_rw_entry = (int)e->index; g_rw_list = e->list; }
         }
     int idx = lv_stations(st, &wheel);
     return idx >= 0 && g_rw_entry == idx;
+}
+/* the wheel's newest selection event in its ring (queue empty: newest at head - 1); the radio on / off events (X in the
+   wheel, 0xB841988C) that come after it are passed over. 0 = found */
+static int lv_last_sel(const lv_q *q, lv_ev *out) {
+    lv_ev ev[64];
+    if (!q->cap || q->cap > 64 || rc_rd(q->ring, ev, q->cap * sizeof ev[0])) return -1;
+    for (uint32_t k = 1; k <= q->cap; k++) {
+        const lv_ev *e = &ev[(q->head + q->count + q->cap - k) % q->cap];
+        if (e->id == LV_SELECT) { *out = *e; return 0; }
+    }
+    return -1;
 }
 static uint64_t lv_cur(void) { uint64_t ro = 0, c = 0; if (rc_rd(g_base + 0xDCEC6C0u, &ro, 8) || !ro || rc_rd(ro + 0xF68, &c, 8)) return 0; return c; }
 /* n (1 or 2) events of ours into the EMPTY queue, the way the game's own push does it (0x2FAECA9 in the queue-event
@@ -1988,6 +2010,7 @@ static void lv_tick(void) {
     if (!e || q.count || q.head != g_lv.q_head || q.tail != g_lv.q_tail || q.cap != g_lv.q_cap) { g_lv.q_t = now; if (e) { g_lv.q_head = q.head; g_lv.q_tail = q.tail; g_lv.q_cap = q.cap; } }
     uint64_t st[64]; uint32_t wheel = 0; lv_ev last;
     if (g_lv.stage == 0) {
+        if (!open) g_lv.done_for[0] = 0;          /* the wheel builds the label itself the next time it is on Custom */
         if (e && q.tail != q.head && now - g_lv.q_t >= 150) {   /* empty and unchanged for 150 ms (no push under way), yet the
                write index is not at head: a write of ours met a push of the wheel's. Back to head, or the wheel's next
                events are served late (lv_push) */
@@ -2001,16 +2024,14 @@ static void lv_tick(void) {
         if (!open || now - g_lv.open_t < 150 || !idle || !e || now - g_lv.q_t < 150 || now - g_lv.last_hop < 700) return;   /* were 400 / 400 / 3000 ms */
         if (!strcmp(g_lbl_last, g_lv.done_for)) { g_lv_req = 0; return; }
         int idx = lv_stations(st, &wheel);
-        if (idx < 0 || rc_rd(q.ring + (uint64_t)((q.head + q.cap - 1) % q.cap) * sizeof last, &last, sizeof last)) { g_lv_req = 0; return; }
-        if (last.id != LV_SELECT || (uint32_t)last.list != LV_LIST || last.index != (uint32_t)idx) {
-            lg("Radio live label: wheel's last event %08x idx %u list %016llx is not Custom (%d): no hop",
-               last.id, last.index, (unsigned long long)last.list, idx);
+        if (idx < 0 || g_rw_entry != idx || (uint32_t)g_rw_list != LV_LIST) {   /* open = highlight on Custom, so not expected */
+            lg("Radio live label: wheel's entry %d list %016llx is not Custom (%d): no hop", g_rw_entry, (unsigned long long)g_rw_list, idx);
             g_lv_req = 0; return;
         }
         uint32_t other = (uint32_t)idx + 1 < wheel ? (uint32_t)idx + 1 : (uint32_t)idx - 1;
         g_lv_req = 0;
         if (!st[other]) return;
-        g_lv.list = last.list; g_lv.entry = e; g_lv.ring = q.ring; g_lv.head0 = q.head; g_lv.idx = (uint32_t)idx; g_lv.other = other; g_lv.neighbour = st[other];
+        g_lv.list = g_rw_list; g_lv.entry = e; g_lv.ring = q.ring; g_lv.head0 = q.head; g_lv.idx = (uint32_t)idx; g_lv.other = other; g_lv.neighbour = st[other];
         g_lv.heal = 0; g_lv.last_hop = now; snprintf(g_lv.done_for, sizeof g_lv.done_for, "%s", g_lbl_last);
         lv_mute(st[other]);                       /* before the event: the neighbour never plays its own song */
         int r = lv_put2(other, (uint32_t)idx, q.head, q.cap);
@@ -2031,11 +2052,11 @@ static void lv_tick(void) {
         if (now - g_lv.t >= 1000) lv_to_verify(now, NULL);
         return;
     }
-    /* stage 3, verify: the wheel's highlight = its last event W (ring[head - 1]); the radio must be on station W */
+    /* stage 3, verify: the wheel's highlight = its last selection event W; the radio must be on station W */
     if (q.count) { if (now - g_lv.t > 3000) lv_fail("verify: the queue stays busy"); return; }
     if (now - g_lv.t < 300) return;
     lv_stations(st, &wheel);
-    if (!wheel || rc_rd(q.ring + (uint64_t)((q.head + cap - 1) % cap) * sizeof last, &last, sizeof last)) { lv_fail("verify: read failed"); return; }
+    if (!wheel || lv_last_sel(&q, &last)) { lv_fail("verify: read failed"); return; }
     if (last.id != LV_SELECT || last.list != g_lv.list || last.index >= wheel) { lv_fail("verify: last event is not a radio selection (no heal)"); return; }
     if (cur == st[last.index]) { lg("Radio live label: verified, radio on the wheel's selection %u", last.index); g_lv.stage = 0; return; }
     if (now - g_lv.t < 1000) return;              /* a retune can take a moment */
