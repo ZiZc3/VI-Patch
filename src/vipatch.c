@@ -1783,7 +1783,7 @@ static void lv_unmute_tick(void) {      /* 1.5 s after the hop ended; at once wh
 /* Live label (RADIO-INJECT.md sec. 8). Method from lowbit's viradio (PR #122, label.c label_refresh, reused with the
    user's permission): the wheel builds a station's label only on a selection change, which it queues as a script event
    for listener 0x2C790E9C in the queued-script-event manager [RVA 0xE7688E0] (+0x10 lock, +0x30 bucket count low 28 bits,
-   +0x38 buckets of 0x210 B: 16 control bytes + 16 entries {u64 key, u32 cap, u32 count, u32 head, u32 pad, u64 ring of
+   +0x38 buckets of 0x210 B: 16 control bytes + 16 entries {u64 key, u32 cap, u32 count, u32 head, u32 write index, u64 ring of
    24-B events}; dispatcher 0x524FD30 pops ring[head], head = (head + 1) % cap, count-- under the lock [seen]). Event
    {u32 0x984750E7, u32 index in radio +0x40, u64 list 0x0D2342B225F3C684, u32 0, u32 7}. The script ignores a selection
    of the index it already has, so: select the neighbour, then Custom again (~0.25 s; the neighbour is heard that long).
@@ -1791,11 +1791,10 @@ static void lv_unmute_tick(void) {      /* 1.5 s after the hop ended; at once wh
    - starts only with the wheel open on Custom for 400 ms, the queue empty with its head unchanged for 400 ms (no wheel
      move), the pad held word unchanged 300 ms, L2 / R2 released, right stick centred (pad +0x40 / +0x44), and the
      wheel's OWN last event (ring[head - 1]) = radio list + Custom's index (= the highlight is on Custom);
-   - each write: queue re-read (count 0, same head / cap / ring), slot written, re-read (still count 0) before count = 1,
-     then our event checked in its slot; any difference = the wheel pushed: our event is not used / theirs stands;
-   - Custom goes back in only when no event of the wheel's own came; a foreign event = the player moved: their choice
-     stands (the script follows it; our second event never comes after it). Neighbour event not served in 2 s = taken
-     back out of the queue (count 0 again), never left to fire later;
+   - each write (lv_push): queue re-read (count 0, same head / cap / ring, write index at head), slots written, re-read
+     (still count 0) before the write index and count are set, then our last event checked in its slot; any difference =
+     the wheel pushed: our events are not used / theirs stands;
+   - a foreign event after ours = the player moved: their choice stands (the script follows it);
    - verify: radio on the station of the wheel's last own event (W)? If not, ONE heal event for W, checked; still wrong =
      off for this game;
    - at most one hop per label text, 0.7 s apart; 2 failures = off for this game. Any read failing = nothing written.
@@ -1806,12 +1805,12 @@ static void lv_unmute_tick(void) {      /* 1.5 s after the hop ended; at once wh
 #define LV_SELECT 0x984750E7u
 #define LV_LIST   0x25F3C684u                    /* low half of the event's list value; the high half changes per launch (console 2026-12-03: 0x282C0DFC / lowbit 0x0D2342B2) */
 #define LV_PAD_RX 0xE063670u                      /* pad 0 +0x40 RX, +0x44 RY floats (GYRO-SYSTEM.md; right stick verified) */
-typedef struct { uint64_t key; uint32_t cap, count, head, pad; uint64_t ring; } lv_q;
+typedef struct { uint64_t key; uint32_t cap, count, head, tail; uint64_t ring; } lv_q;   /* tail = the push's write index */
 typedef struct { uint32_t id, index; uint64_t list; uint32_t zero, arg; } lv_ev;
 static int g_lv_cfg = -1, g_lv_off;              /* radio.txt live_label (read once per game); 1 = off for this game */
 static struct {
     int stage, fails, heal; int64_t t, open_t, pad_t, q_t, last_hop;
-    uint32_t pad_last, q_head, q_cap, head0, idx, other;
+    uint32_t pad_last, q_head, q_tail, q_cap, head0, idx, other;
     uint64_t entry, ring, neighbour, list; char done_for[RI_LBL_N];   /* list = the wheel's own value, copied */
 } g_lv;
 static void lv_reset(void) { memset(&g_lv, 0, sizeof g_lv); g_lv_cfg = -1; g_lv_off = 0; g_lv_req = 0; g_lv_prev[0] = 0; }
@@ -1836,7 +1835,7 @@ static uint64_t lv_queue(lv_q *q) {
         for (int s = 0; s < 16; s++) {
             memcpy(q, bk + 0x10 + s * 0x20, sizeof *q);
             if (bk[s] < 0x80 && (uint32_t)q->key == (uint32_t)LV_LISTEN)
-                return q->cap && q->cap <= 64 && q->ring && q->head < q->cap && q->count <= q->cap ? tab + b * 0x210ull + 0x10 + s * 0x20ull : 0;
+                return q->cap && q->cap <= 64 && q->ring && q->head < q->cap && q->tail < q->cap && q->count <= q->cap ? tab + b * 0x210ull + 0x10 + s * 0x20ull : 0;
         }
     }
     return 0;
@@ -1870,44 +1869,46 @@ static int wheel_custom_entry(void) {
     return idx >= 0 && g_rw_entry == idx;
 }
 static uint64_t lv_cur(void) { uint64_t ro = 0, c = 0; if (rc_rd(g_base + 0xDCEC6C0u, &ro, 8) || !ro || rc_rd(ro + 0xF68, &c, 8)) return 0; return c; }
-/* one event into the EMPTY queue at head: 0 = ours is in (pending or taken), -1 = nothing done, -2 = the wheel pushed too */
-static int lv_put(uint32_t index, uint32_t head, uint32_t cap) {
-    lv_q q; uint64_t e = lv_queue(&q);
-    if (!e || e != g_lv.entry || q.count || q.head != head || q.cap != cap || q.ring != g_lv.ring) return -1;
-    lv_ev ev = { LV_SELECT, index, g_lv.list, 0, 7 }, chk; uint32_t one = 1;
-    uint64_t slot = q.ring + (uint64_t)head * sizeof ev;
-    if (rc_wr(slot, &ev, sizeof ev)) return -1;                   /* slot first: the dispatcher reads it only once count = 1 */
-    if (lv_queue(&q) != e || q.count || q.head != head) return -1;   /* the wheel pushed meanwhile: count left alone */
-    if (rc_wr(e + 12, &one, 4) == -1) return -1;                  /* -2 = read back differs (taken already): checked below */
-    if (lv_queue(&q) != e || rc_rd(slot, &chk, sizeof chk) || memcmp(&chk, &ev, sizeof ev)) return -2;
-    if (!((q.count == 1 && q.head == head) || (!q.count && q.head == (head + 1) % cap))) return -2;
+/* n (1 or 2) events of ours into the EMPTY queue, the way the game's own push does it (0x2FAECA9 in the queue-event
+   function 0x2FAE110: event to ring[write index], write index + 1, count + 1; the dispatcher pops ring[head], head + 1,
+   count - 1). The write index is entry +0x14 and equals head while the queue is empty. Until 2026-12-04 our events went
+   to ring[head] with only count set: the write index stayed n slots behind, so the wheel's own next events were written
+   n slots before the dispatcher's head and the dispatcher served stale ring entries instead (old selections, old radio
+   on / off events: radio off when the wheel was opened again, label behind the highlight, console 2026-12-04). It only
+   showed once the ring had grown past 2 slots (weapon wheel opened once), a lag of 2 in a ring of 2 being no lag.
+   Slots first (nobody reads them before count), then the write index, count last: with the index moved and count still
+   0, a push of the wheel's own goes behind ours and nothing is lost. 0 = in, -1 = nothing done, -2 = check it */
+static int lv_push(const lv_ev *ev, uint32_t n, uint32_t head, uint32_t cap) {
+    lv_q q; uint64_t e = lv_queue(&q); lv_ev chk;
+    if (!e || e != g_lv.entry || q.count || q.head != head || q.tail != head || q.cap != cap || q.ring != g_lv.ring || n < 1 || n > 2 || cap < n) {
+        lg("Radio live label: no write: entry %d count %u head %u/%u write index %u cap %u/%u ring %d", e == g_lv.entry, q.count, q.head, head, q.tail, q.cap, cap, q.ring == g_lv.ring);
+        return -1;
+    }
+    uint32_t tail = (head + n) % cap, last = (head + n - 1) % cap;
+    for (uint32_t i = 0; i < n; i++) {
+        int w = rc_wr(q.ring + (uint64_t)((head + i) % cap) * sizeof ev[0], &ev[i], sizeof ev[0]);
+        if (w) { lg("Radio live label: no write: slot %u write rc %d (cap %u)", i, w, cap); return -1; }
+    }
+    if (lv_queue(&q) != e || q.count || q.head != head || q.tail != head) { lg("Radio live label: no write: the wheel pushed (count %u head %u write index %u)", q.count, q.head, q.tail); return -1; }
+    int w = rc_wr(e + 20, &tail, 4);
+    if (w) { lg("Radio live label: write index rc %d", w); return w == -1 ? -1 : -2; }   /* -2 = it moved by itself: the wheel pushed */
+    if (lv_queue(&q) != e) return -2;
+    uint32_t cnt = q.count + n;                                   /* q.count is 0 unless the wheel pushed behind ours just now */
+    if (rc_wr(e + 12, &cnt, 4) == -1) { rc_wr(e + 20, &head, 4); return -2; }   /* -2 = read back differs (taken already): checked below */
+    if (lv_queue(&q) != e || rc_rd(q.ring + (uint64_t)last * sizeof chk, &chk, sizeof chk) || memcmp(&chk, &ev[n - 1], sizeof chk)) return -2;
     return 0;
+}
+/* one event (the heal) */
+static int lv_put(uint32_t index, uint32_t head, uint32_t cap) {
+    lv_ev ev = { LV_SELECT, index, g_lv.list, 0, 7 };
+    return lv_push(&ev, 1, head, cap);
 }
 /* v3 (flicker, console 2026-12-03): BOTH events (neighbour, then Custom) into the EMPTY queue in one write, count = 2, so
    the script serves them back to back and the neighbour's label is on screen for a frame at most (v2 waited ~120 ms
-   for the retune between them = the visible flicker). Same checks as lv_put. 0 = in, -1 = nothing done, -2 = check it */
+   for the retune between them = the visible flicker) */
 static int lv_put2(uint32_t first, uint32_t second, uint32_t head, uint32_t cap) {
-    lv_q q; uint64_t e = lv_queue(&q);
-    if (!e || e != g_lv.entry || q.count || q.head != head || q.cap != cap || q.ring != g_lv.ring || cap < 2) {   /* was cap < 4: never passed (console 2026-12-03) */
-        lg("Radio live label: no write: entry %d count %u head %u/%u cap %u/%u ring %d", e == g_lv.entry, q.count, q.head, head, q.cap, cap, q.ring == g_lv.ring);
-        return -1;
-    }
-    lv_ev ev[2] = { { LV_SELECT, first, g_lv.list, 0, 7 }, { LV_SELECT, second, g_lv.list, 0, 7 } }, chk; uint32_t two = 2;
-    uint64_t s0 = q.ring + (uint64_t)head * sizeof ev[0], s1 = q.ring + (uint64_t)((head + 1) % cap) * sizeof ev[0];
-    int w0 = rc_wr(s0, &ev[0], sizeof ev[0]), w1 = w0 ? 0 : rc_wr(s1, &ev[1], sizeof ev[1]);
-    if (w0 || w1) { lg("Radio live label: no write: slot write rc %d / %d (cap %u)", w0, w1, cap); return -1; }   /* slots first, count last */
-    if (lv_queue(&q) != e || q.count || q.head != head) { lg("Radio live label: no write: the wheel pushed (count %u head %u)", q.count, q.head); return -1; }
-    if (rc_wr(e + 12, &two, 4) == -1) return -1;
-    if (lv_queue(&q) != e || rc_rd(s1, &chk, sizeof chk) || memcmp(&chk, &ev[1], sizeof chk)) return -2;
-    return 0;
-}
-/* our pending event out again (count 1 -> 0) while it is still the only one, unserved; 0 = taken out */
-static int lv_retract(uint32_t head) {
-    lv_q q; lv_ev chk; uint32_t zero = 0;
-    if (lv_queue(&q) != g_lv.entry || q.count != 1 || q.head != head ||
-        rc_rd(q.ring + (uint64_t)head * sizeof chk, &chk, sizeof chk) || chk.id != LV_SELECT || chk.index != g_lv.other) return -1;
-    kernel_proc_copyin(g_pid, &zero, (intptr_t)(g_lv.entry + 12), 4);
-    return lv_queue(&q) == g_lv.entry && !q.count && q.head == head ? 0 : -1;
+    lv_ev ev[2] = { { LV_SELECT, first, g_lv.list, 0, 7 }, { LV_SELECT, second, g_lv.list, 0, 7 } };
+    return lv_push(ev, 2, head, cap);
 }
 static int lv_input_idle(int64_t now) {
     uint32_t h = 0; float rs[2] = {0};
@@ -1932,9 +1933,17 @@ static void lv_tick(void) {
     int open = wheel_on_custom(), idle = lv_input_idle(now);
     if (!open) g_lv.open_t = now;
     lv_q q; uint64_t e = lv_queue(&q);
-    if (!e || q.count || q.head != g_lv.q_head || q.cap != g_lv.q_cap) { g_lv.q_t = now; if (e) { g_lv.q_head = q.head; g_lv.q_cap = q.cap; } }
+    if (!e || q.count || q.head != g_lv.q_head || q.tail != g_lv.q_tail || q.cap != g_lv.q_cap) { g_lv.q_t = now; if (e) { g_lv.q_head = q.head; g_lv.q_tail = q.tail; g_lv.q_cap = q.cap; } }
     uint64_t st[64]; uint32_t wheel = 0; lv_ev last;
     if (g_lv.stage == 0) {
+        if (e && q.tail != q.head && now - g_lv.q_t >= 150) {   /* empty and unchanged for 150 ms (no push under way), yet the
+               write index is not at head: a write of ours met a push of the wheel's. Back to head, or the wheel's next
+               events are served late (lv_push) */
+            lv_q q2; uint32_t h = q.head; int r = -1;
+            if (lv_queue(&q2) == e && !q2.count && q2.head == q.head && q2.tail == q.tail) r = rc_wr(e + 20, &h, 4);
+            lg("Radio live label: empty queue's write index %u was not at its head %u: set back (rc %d)", q.tail, q.head, r);
+            g_lv.q_t = now; return;
+        }
         if (!g_lv_req) return;
         if (now - g_lv_req_t > 5000 || (!open && now - g_lv_req_t > 600)) { g_lv_req = 0; return; }   /* not shown now: built fresh on the next view */
         if (!open || now - g_lv.open_t < 150 || !idle || !e || now - g_lv.q_t < 150 || now - g_lv.last_hop < 700) return;   /* were 400 / 400 / 3000 ms */
@@ -1960,23 +1969,8 @@ static void lv_tick(void) {
         return;
     }
     if (!e || e != g_lv.entry || q.ring != g_lv.ring || q.cap != g_lv.q_cap) { lv_fail("queue moved during the hop: stopped"); return; }
-    uint32_t cap = q.cap, h1 = (g_lv.head0 + 1) % cap, h2 = (g_lv.head0 + 2) % cap;
+    uint32_t cap = q.cap, h1 = (g_lv.head0 + 1) % cap, h2 = (g_lv.head0 + 2) % cap;   /* (v2's stage 1, one event at a time, is gone: not entered since v3) */
     uint64_t cur = lv_cur();
-    if (g_lv.stage == 1) {                        /* ours (the neighbour) pending or taken, nothing else may have come */
-        int pend = q.count == 1 && q.head == g_lv.head0, taken = !q.count && q.head == h1;
-        if (!pend && !taken) { lv_to_verify(now, "the player moved the wheel during the hop: their choice stands"); return; }
-        if (pend) {
-            if (now - g_lv.t <= 2000) return;
-            if (!lv_retract(g_lv.head0)) lv_fail("the neighbour's event was not served in 2 s: taken back out");
-            else lv_to_verify(now, "the neighbour's event was not served in 2 s and could not be taken back");
-            return;
-        }
-        if (cur != g_lv.neighbour && now - g_lv.t < 1000) return;      /* wait for the retune (or 1 s) */
-        if (!idle && now - g_lv.t < 2000) return;                       /* a quiet moment for the second event */
-        if (lv_put(g_lv.idx, h1, cap)) { lv_to_verify(now, "the wheel moved before Custom went back: their choice stands"); return; }
-        g_lv.stage = 2; g_lv.t = now;
-        return;
-    }
     if (g_lv.stage == 2) {                        /* ours (Custom) pending or taken */
         int pend = (q.count == 2 && q.head == g_lv.head0) || (q.count == 1 && q.head == h1), taken = !q.count && q.head == h2;
         if (!pend && !taken) { lv_to_verify(now, NULL); return; }       /* a wheel event after ours: checked */
