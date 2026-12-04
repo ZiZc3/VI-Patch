@@ -62,6 +62,8 @@ VI-Patch is a set of patches for Grand Theft Auto VI. Use them with [PS Patch Sy
 
 - **Freecam**: press **R3** + **D-pad Left** to fly the camera freely, and again to go back. **Left stick** moves, **right stick** looks, **R1** / **L1** go up / down, hold **R2** to go faster or **L2** to go slower, **D-pad Up** / **Down** double or halve the speed (with the payload it is kept in `/data/vi-patch/freecam.txt`). The game keeps running and the character stays where it is. Made by [SoftCastleCode](https://github.com/SoftCastleCode).
 
+- **Auto-drive chase cam**: in cinematic mode in a vehicle (hold **D-pad Down**), the camera stays behind the car instead of cutting between cinematic shots, so you can watch auto-drive (hold **O** in cinematic mode) from behind. On foot the game's own cinematic shots stay. **L3** + **D-pad Up** / **Down** moves the camera further back or closer (2.5 m a step, from the game's own distance up to 40 m; it starts 17.5 m back). **R3** + **D-pad Up** turns it off and on again, to watch story scenes inside the car. Works together with Freecam. Made by [patchespatchespatches](https://github.com/patchespatchespatches).
+
 - **Gyro aim**: aim by moving your controller. Hold **L2** in third person, first person and when aiming down sights (**R3** while aiming in first person). In the payload it is the **Gyro Aim** row in the **VI-PATCH** tab (off by default). The **Camera** tab has separate **Gyro Sensitivity X** and **Gyro Sensitivity Y** sliders for the left/right and up/down sensitivity.
 
 - **Gore dead bodies**: now you can shoot off heads, arms and legs of dead bodies too.
@@ -145,6 +147,7 @@ You need a PS5 with **[PS Patch System](https://github.com/illusionyy/ps-patch-s
 > No criminal profile=0
 > Explosion dismemberment=0
 > Freecam=0
+> Auto-drive chase cam=0
 > Gyro aim=0
 > Custom radio=0
 > Skip intro logos=0
@@ -190,6 +193,7 @@ Install and update the payload from **[PS5 Payload Manager](https://github.com/i
 - **[OverkillLabs3](https://github.com/OverkillLabs3)**: the research and patch behind No Dark Edges
 - **[Kemerd / Broadside-RT](https://github.com/Kemerd/Broadside-RT)**: the projection method used by the FOV patch
 - **[SoftCastleCode](https://github.com/SoftCastleCode)**: the Freecam, the no clothing fix and the Color filter, Mandy / Vicky on loaded saves
+- **[patchespatchespatches](https://github.com/patchespatchespatches)**: the Auto-drive chase cam
 - **[Swordpdf](https://github.com/Swordpdf/ps5-mvfg)**: the 120 Hz timing used by the payload
 - **[mackron / dr_libs](https://github.com/mackron/dr_libs)** and **Sean Barrett / stb_vorbis**: the MP3, FLAC, WAV and OGG decoders of Custom radio (public domain)
 - **[Gyro4All](https://github.com/gfgerard/Gyro4All)** by gfgerard: the camera method behind Gyro aim (MIT)
