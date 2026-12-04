@@ -1488,21 +1488,73 @@ static uint32_t g_pad_last;
 /* R2 / L2 with the radio wheel open on Custom = next / previous song (the wheel's own L1 / R1 change station). From
    lowbit's viradio (PR #122, live-checked there): pad held R2 0x2, L2 0x1. Radio wheel open (issue #139: the weapon
    wheel and slow-motion abilities set the same slow time bit 0x04 of 0xADB71AC, so R2 / L2 skipped songs there too):
-   bit 0x04 AND radio object byte +0xD8C != 0, which is 1 only while the radio wheel is open, in cars and on foot
-   (earbuds), on any of its tabs (0 with the weapon wheel in cars and on foot, the phone and the pause menu; console
-   2026-12-04). Custom highlighted: the wheel's newest entry is Custom's (wheel_custom_entry, below); and, as before, the
-   radio is tuned to it (the wheel retunes while moving): [radio+0xF68] == Custom, radio on (+0x1008 == 1) with a
-   playing emitter (+0xF90), game not paused (0xADB71AD == 0). Press edge only; R2 / L2 (gas / brake in cars) do nothing
-   outside that. Game-audio Custom only. */
+   bit 0x04 AND the radio wheel's own station callback is registered on the radio (radio_wheel_open, below). Custom
+   highlighted: the wheel's newest entry is Custom's (wheel_custom_entry, below); and, as before, the radio is tuned to
+   it (the wheel retunes while moving): [radio+0xF68] == Custom, radio on (+0x1008 == 1) with a playing emitter (+0xF90),
+   game not paused (0xADB71AD == 0). Press edge only; R2 / L2 (gas / brake in cars) do nothing outside that. Game-audio
+   Custom only. */
 #define RVA_TIMEFLAGS 0xADB71ACu
-#define RO_WHEEL      0xD8Cu                  /* radio object: byte != 0 while the radio wheel is open */
+/* Radio wheel open (console 2026-12-04). Scripts register station callbacks on the radio with native 0x6ACC3C0: radio
+   object +0xD78 is their list (+0x10 u32 capacity, +0x14 u32 count, +0x18 entries), an entry is {vtable, +0x8 i32 kind
+   (1), +0xC u32 script thread, +0x10 u32 function handle, +0x14 i32 registration id}; the radio calls each one with the
+   new station at a retune. The radio wheel's script registers its callback in the frame the wheel opens and removes it
+   in the frame it closes: one entry on all of its tabs, in cars and on foot (earbuds); none when nothing is open, in
+   the weapon wheel (cars and on foot), the phone, the pause menu and the map. The count alone (byte +0xD8C, the first
+   form of this test) would also be non-zero for any other script that registers one, a mission's say, and the weapon
+   wheel would skip again. So the entry must be the wheel's: its function handle (0x80000000 | heap << 28 | index << 4
+   | type, resolved the way the game's 0x45A2A70 does: the heap's context is one of the three at 0xABC28B8 with +0x17E8
+   == heap, its handle table of that type {u64 base, u32 capacity, u32 stride} at +0x15A8 + type * 0x40, the slot's low
+   56 bits point to the object) names a script delegate: +0x8 type descriptor 0xA2AD150, +0x10 0 (one function, no
+   list), +0x18 u32 function reference. The handle and the delegate are new at every opening, the function reference
+   is always 0x0010A92E (every opening read: cars and on foot, four launches). The registration id (never used twice in one
+   game) is remembered while the wheel stays open, so the handle is resolved once per opening. Read only; any read
+   that fails or does not fit = not the radio wheel. */
+#define RO_CALLBACKS  0xD88u                  /* radio object: station callback list, {u32 capacity, u32 count, u64 entries} */
+#define RW_CB_VT      0xA2EE5A8u              /* vtable of a callback entry */
+#define RW_CB_FN      0x0010A92Eu             /* function reference of the radio wheel script's station callback */
+#define SCR_HEAPS     0xABC28B8u              /* the three script heap contexts */
+#define SCR_DELEGATE  0xA2AD150u              /* type descriptor of a script delegate */
+static uint32_t g_rw_cb;                      /* registration id of the radio wheel's callback while it is open; 0 = closed */
+static int g_rw_note;                         /* log lines written this game: 1 = wheel found, 2 = another script's callback */
+/* the script function a callback's handle runs; 0 = none / not read */
+static uint32_t cb_function(uint32_t h) {
+    uint64_t ctx[3] = {0}, slot = 0, d[4] = {0}; uint32_t heap = 0, idx = (h >> 4) & 0xFFFF;
+    struct { uint64_t base; uint32_t cap, stride; } t = {0};
+    if (!(h & 0x80000000u) || rc_rd(g_base + SCR_HEAPS, ctx, sizeof ctx)) return 0;
+    for (int i = 0; i < 3; i++) {
+        if (!ctx[i] || rc_rd(ctx[i] + 0x17E8, &heap, 4) || heap != ((h >> 28) & 7)) continue;
+        if (rc_rd(ctx[i] + 0x15A8 + (h & 0xF) * 0x40ull, &t, sizeof t) || !t.base || t.stride != 8 || idx >= t.cap ||
+            rc_rd(t.base + idx * 8ull, &slot, 8)) return 0;
+        slot &= 0x00FFFFFFFFFFFFFFull;
+        if (!slot || rc_rd(slot, d, sizeof d) || d[1] != g_base + SCR_DELEGATE || d[2]) return 0;
+        return (uint32_t)d[3];
+    }
+    return 0;
+}
+static int radio_wheel_open(uint64_t ro) {
+    struct { uint32_t cap, count; uint64_t arr; } l = {0};
+    struct { uint64_t vt; int32_t kind; uint32_t thread, fn, id; } e;
+    uint64_t ent[16];
+    if (rc_rd(ro + RO_CALLBACKS, &l, sizeof l) || !l.count || l.count > 16 || l.count > l.cap || !l.arr || rc_rd(l.arr, ent, l.count * 8ull)) return 0;
+    for (uint32_t i = 0; i < l.count; i++) {
+        if (!ent[i] || rc_rd(ent[i], &e, sizeof e) || e.vt != g_base + RW_CB_VT || e.kind != 1 || !e.id) continue;
+        if (e.id == g_rw_cb) return 1;
+        uint32_t fn = cb_function(e.fn);
+        if (fn == RW_CB_FN) {
+            if (!(g_rw_note & 1)) { g_rw_note |= 1; lg("Radio: radio wheel open: its station callback is registered (id %u, function %08x)", e.id, fn); }
+            g_rw_cb = e.id; return 1;
+        }
+        if (!(g_rw_note & 2)) { g_rw_note |= 2; lg("Radio: station callback %u is not the radio wheel's (function %08x, handle %08x): left out", e.id, fn, e.fn); }
+    }
+    return 0;
+}
 static uint64_t g_ri_st;                      /* the unlocked Custom station (radio inject, set in ri_unlock) */
 static int g_rw_entry = -1;                   /* the radio wheel's highlighted entry; -1 = wheel closed / not known yet */
 static int wheel_custom_entry(void);
 static int wheel_on_custom(void) {
-    uint8_t tf[2] = {0}, rw = 0, on = 0; uint64_t ro = 0, cur = 0, em = 0;
+    uint8_t tf[2] = {0}, on = 0; uint64_t ro = 0, cur = 0, em = 0;
     if (!g_ri_st || rc_rd(g_base + RVA_TIMEFLAGS, tf, 2) || !(tf[0] & 0x04) || tf[1] || rc_rd(g_base + 0xDCEC6C0u, &ro, 8) || !ro ||
-        rc_rd(ro + RO_WHEEL, &rw, 1) || !rw) { g_rw_entry = -1; return 0; }
+        !radio_wheel_open(ro)) { g_rw_entry = -1; g_rw_cb = 0; return 0; }
     int hl = wheel_custom_entry();            /* every poll while open: it follows the wheel's events */
     if (rc_rd(ro + 0xF68, &cur, 8) || rc_rd(ro + 0xF90, &em, 8) || rc_rd(ro + 0x1008, &on, 1)) return 0;
     return hl && cur == g_ri_st && on == 1 && em;
@@ -2435,7 +2487,7 @@ static void game_loop(pid_t pid, uint64_t base, const struct pgroup *fovg) {
     int64_t cave_at = 0;
     g_pid = pid; g_base = base; g_game = 1; g_cave = 0; g_mem_t = g_mem_p = 0; g_own_last = 0xffffffffu; memset(g_tog_last, 0xff, sizeof g_tog_last); g_uw_last = -1; g_mb_on = -1; g_mb_saved = 0; g_hz_state = 0; g_hz_nre = 0; g_pad_state = 0; g_hz_arms = 0; g_rows_reset = 0; g_wx_last = 0; g_td_last = 0; g_sn_last = 0; g_fc_init = 0; g_gy_init = 0;
     g_gyr_last = -1; g_fpfov_last = -1; g_rv_last = -1;   /* new game: the rows start empty, put the saved values back */
-    g_rc_state = 0; g_rc_stable = 0; g_rc_obj = 0; g_rc_play = 0; g_rc_cap = 0; g_ri = 0; g_ri_target = 0xFFFF; g_ri_st = 0; g_ri_blank = 0; g_lbl_obj = 0; g_lbl_orig = 0; g_lbl_last[0] = 0; g_lbl_pre = 0; g_lbl_on = 0; g_ic = 0; g_ic_tex = 0; g_ic_orig = 0; g_ic_slot = 0; g_ic_img = 0; g_ri_iconkey = 0;
+    g_rc_state = 0; g_rc_stable = 0; g_rc_obj = 0; g_rc_play = 0; g_rc_cap = 0; g_ri = 0; g_ri_target = 0xFFFF; g_ri_st = 0; g_rw_cb = 0; g_rw_note = 0; g_ri_blank = 0; g_lbl_obj = 0; g_lbl_orig = 0; g_lbl_last[0] = 0; g_lbl_pre = 0; g_lbl_on = 0; g_ic = 0; g_ic_tex = 0; g_ic_orig = 0; g_ic_slot = 0; g_ic_img = 0; g_ri_iconkey = 0;
     lv_reset(); memset(g_rbm, 0, sizeof g_rbm); g_rbm_dirty = 1; g_lv_mute = 0xFFFF; g_lv_blankhop = 0;
     cf_reset();
     for (;;) {
