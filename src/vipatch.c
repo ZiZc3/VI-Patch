@@ -1486,23 +1486,26 @@ static void rc_tick(void) {
 #define PAD0_HELD 0xE063660u
 static uint32_t g_pad_last;
 /* R2 / L2 with the radio wheel open on Custom = next / previous song (the wheel's own L1 / R1 change station). From
-   lowbit's viradio (PR #122, live-checked there): pad held R2 0x2, L2 0x1; wheel open = byte 0xADB71AC bit 0x04 (radio /
-   weapon wheel slow time; slow-motion abilities set it too) AND the game clock (u32 ms 0xAD9857C) running at 0.04..0.2 x
-   real time (the wheel slows the game to 1/10); Custom highlighted = the radio is tuned to it (the wheel retunes while
-   moving): [radio+0xF68] == Custom, radio on (+0x1008 == 1) with a playing emitter (+0xF90), game not paused
-   (0xADB71AD == 0). Press edge only; R2 / L2 (gas / brake in cars) do nothing outside that. Game-audio Custom only. */
+   lowbit's viradio (PR #122, live-checked there): pad held R2 0x2, L2 0x1. Radio wheel open (issue #139: the weapon
+   wheel and slow-motion abilities set the same slow time bit 0x04 of 0xADB71AC, so R2 / L2 skipped songs there too):
+   bit 0x04 AND radio object byte +0xD8C != 0, which is 1 only while the radio wheel is open, in cars and on foot
+   (earbuds), on any of its tabs (0 with the weapon wheel in cars and on foot, the phone and the pause menu; console
+   2026-12-04). Custom highlighted: the wheel's newest entry is Custom's (wheel_custom_entry, below); and, as before, the
+   radio is tuned to it (the wheel retunes while moving): [radio+0xF68] == Custom, radio on (+0x1008 == 1) with a
+   playing emitter (+0xF90), game not paused (0xADB71AD == 0). Press edge only; R2 / L2 (gas / brake in cars) do nothing
+   outside that. Game-audio Custom only. */
 #define RVA_TIMEFLAGS 0xADB71ACu
-#define RVA_GAME_MS   0xAD9857Cu
+#define RO_WHEEL      0xD8Cu                  /* radio object: byte != 0 while the radio wheel is open */
 static uint64_t g_ri_st;                      /* the unlocked Custom station (radio inject, set in ri_unlock) */
+static int g_rw_entry = -1;                   /* the radio wheel's highlighted entry; -1 = wheel closed / not known yet */
+static int wheel_custom_entry(void);
 static int wheel_on_custom(void) {
-    static uint32_t ms0; static int64_t t0; static float rate = 1;
-    uint32_t ms = 0; uint8_t tf[2] = {0}; int64_t now = now_ms();
-    if (rc_rd(g_base + RVA_GAME_MS, &ms, 4) || rc_rd(g_base + RVA_TIMEFLAGS, tf, 2)) return 0;
-    if (!t0 || now - t0 >= 250) { if (t0 && now > t0) rate = (float)(uint32_t)(ms - ms0) / (float)(now - t0); t0 = now; ms0 = ms; }
-    if (!g_ri_st || !(tf[0] & 0x04) || tf[1] || !(rate > 0.04f && rate < 0.2f)) return 0;
-    uint64_t ro = 0, cur = 0, em = 0; uint8_t on = 0;
-    if (rc_rd(g_base + 0xDCEC6C0u, &ro, 8) || !ro || rc_rd(ro + 0xF68, &cur, 8) || rc_rd(ro + 0xF90, &em, 8) || rc_rd(ro + 0x1008, &on, 1)) return 0;
-    return cur == g_ri_st && on == 1 && em;
+    uint8_t tf[2] = {0}, rw = 0, on = 0; uint64_t ro = 0, cur = 0, em = 0;
+    if (!g_ri_st || rc_rd(g_base + RVA_TIMEFLAGS, tf, 2) || !(tf[0] & 0x04) || tf[1] || rc_rd(g_base + 0xDCEC6C0u, &ro, 8) || !ro ||
+        rc_rd(ro + RO_WHEEL, &rw, 1) || !rw) { g_rw_entry = -1; return 0; }
+    int hl = wheel_custom_entry();            /* every poll while open: it follows the wheel's events */
+    if (rc_rd(ro + 0xF68, &cur, 8) || rc_rd(ro + 0xF90, &em, 8) || rc_rd(ro + 0x1008, &on, 1)) return 0;
+    return hl && cur == g_ri_st && on == 1 && em;
 }
 static void rc_pad(void) {
     if (!g_game || g_rc_state != 2 || !g_rc_play) { g_pad_last = 0; return; }
@@ -1513,18 +1516,17 @@ static void rc_pad(void) {
     if (nx && !was_nx) { player_cmd("next"); lg("Radio: L3 + Right: next song"); }
     if (pv && !was_pv) { player_cmd("prev"); lg("Radio: L3 + Left: previous song"); }
     /* R2 0x2 / L2 0x1 (console-measured: held words 0x8002 / 0x8001 with the wheel open).
-       Issue #146 (R2 needed 2-3 presses): wheel_on_custom() measures the game clock rate over the time since its last
-       call, and it was only called on a press -> the first press averaged over normal-speed gameplay (rate ~1 = "wheel not
-       open") and was dropped; the next press 250 ms later worked. Now it runs every poll (rate always fresh) and a press
-       counts if the wheel was open on Custom within the last 300 ms. A press = one trigger held 2 polls OR a quick tap
-       (one trigger for 1 poll, then released). After a skip both triggers must be up for 150 ms (analog flicker gave
-       prev + next pairs), plus 400 ms between skips. */
-    static uint32_t trig; static int trig_n, trig_done; static int64_t trig_lock, trig_up, wheel_seen;
+       wheel_on_custom() runs every poll (issue #146: R2 needed 2-3 presses when it ran only on a press) and a press counts
+       if it began while the radio wheel was open on Custom (#139: was "open within the last 300 ms", which also took a
+       gas press right after the wheel closed). A press = one trigger held 2 polls OR a quick tap (one trigger for 1
+       poll, then released). After a skip both triggers must be up for 150 ms (analog flicker gave prev + next pairs),
+       plus 400 ms between skips. */
+    static uint32_t trig; static int trig_n, trig_done, trig_in; static int64_t trig_lock, trig_up;
     int64_t now = now_ms();
-    if (wheel_on_custom()) wheel_seen = now;
+    int open = wheel_on_custom();
     uint32_t t = h & 3; int fire = 0; uint32_t which = 0;
     if (t == 1 || t == 2) {
-        if (t == trig) trig_n++; else { trig = t; trig_n = 1; }
+        if (t == trig) trig_n++; else { trig = t; trig_n = 1; trig_in = open; }
         trig_up = 0;
         if (trig_n == 2 && !trig_done) { fire = 1; which = t; }
     } else {
@@ -1532,7 +1534,7 @@ static void rc_pad(void) {
         if (!t) { if (!trig_up) trig_up = now; if (now - trig_up >= 150) trig_done = 0; } else trig_up = 0;
         trig = 0; trig_n = 0;
     }
-    if (fire && now >= trig_lock && wheel_seen && now - wheel_seen <= 300) {
+    if (fire && now >= trig_lock && trig_in) {
         int r2 = which == 2;
         player_cmd(r2 ? "next" : "prev");
         trig_lock = now + 400; trig_done = 1;
@@ -1822,7 +1824,8 @@ static int lv_cfg(void) {
     lg("Radio live label: %s (radio.txt live_label=%d)", g_lv_cfg ? "on" : "off", g_lv_cfg);
     return g_lv_cfg;
 }
-/* the label listener's queue entry; 0 = not found / not sane */
+/* the label listener's queue entry; 0 = not found / not sane. Matched on the key's low half: the high half is not always
+   0 (0x004ED000 on 2026-12-04, console), and the full compare then never found the wheel's queue */
 static uint64_t lv_queue(lv_q *q) {
     uint64_t mgr = 0, tab = 0; uint32_t n = 0;
     if (rc_rd(g_base + LV_EVENTS, &mgr, 8) || !mgr || rc_rd(mgr + 0x38, &tab, 8) || !tab || rc_rd(mgr + 0x30, &n, 4)) return 0;
@@ -1832,7 +1835,7 @@ static uint64_t lv_queue(lv_q *q) {
         if (rc_rd(tab + b * 0x210ull, bk, sizeof bk)) return 0;
         for (int s = 0; s < 16; s++) {
             memcpy(q, bk + 0x10 + s * 0x20, sizeof *q);
-            if (bk[s] < 0x80 && q->key == LV_LISTEN)
+            if (bk[s] < 0x80 && (uint32_t)q->key == (uint32_t)LV_LISTEN)
                 return q->cap && q->cap <= 64 && q->ring && q->head < q->cap && q->count <= q->cap ? tab + b * 0x210ull + 0x10 + s * 0x20ull : 0;
         }
     }
@@ -1845,6 +1848,26 @@ static int lv_stations(uint64_t *st, uint32_t *wheel) {
         rc_rd(ro + 0x40, st, *wheel * 8ull)) { *wheel = 0; return -1; }
     for (uint32_t i = 0; i < *wheel; i++) if (st[i] == g_ri_st) return (int)i;
     return -1;
+}
+/* #139: Custom highlighted in the radio wheel, from the wheel's own events in its queue (console 2026-12-04). Opening the
+   wheel queues {tab, entry}, a tab change {tab, entry}, L1 / R1 {entry}: LV_SELECT events with list low half 0x77D5B725
+   (tab) or LV_LIST (entry; on the RADIO tab its index in the station list +0x40, on the other tabs, VEHICLE and ON
+   DEMAND, one of their few items). The ring keeps only the last cap events, served or not (cap 2 to 6 seen), newest at
+   head + count - 1, and other events (turning the radio on with X, the weapon wheel) push ours out. So every poll
+   applies the whole ring oldest to newest on top of the last result: a tab event clears the entry, an entry event sets
+   it (events applied twice change nothing). Cleared while the wheel is closed. */
+#define RW_TAB 0x77D5B725u
+static int wheel_custom_entry(void) {
+    lv_q q; lv_ev ev[64]; uint64_t st[64]; uint32_t wheel = 0;
+    if (lv_queue(&q) && !rc_rd(q.ring, ev, q.cap * sizeof ev[0]))
+        for (uint32_t k = 0; k < q.cap; k++) {
+            const lv_ev *e = &ev[(q.head + q.count + k) % q.cap];
+            if (e->id != LV_SELECT) continue;
+            if ((uint32_t)e->list == RW_TAB) g_rw_entry = -1;
+            else if ((uint32_t)e->list == LV_LIST) g_rw_entry = (int)e->index;
+        }
+    int idx = lv_stations(st, &wheel);
+    return idx >= 0 && g_rw_entry == idx;
 }
 static uint64_t lv_cur(void) { uint64_t ro = 0, c = 0; if (rc_rd(g_base + 0xDCEC6C0u, &ro, 8) || !ro || rc_rd(ro + 0xF68, &c, 8)) return 0; return c; }
 /* one event into the EMPTY queue at head: 0 = ours is in (pending or taken), -1 = nothing done, -2 = the wheel pushed too */
