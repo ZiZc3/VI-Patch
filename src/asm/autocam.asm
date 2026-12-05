@@ -1,4 +1,4 @@
-; GTA VI (PPSA38500 v01.002.001) Auto-drive chase cam 1.0 by patchespatchespatches: watch cinematic mode from behind the car.
+; GTA VI (PPSA38500 v01.002.001) Auto-drive chase cam 1.1 by patchespatchespatches: watch cinematic mode from behind the car.
 ; Build: nasm -f bin -o autocam.bin autocam.asm   (bytes go to RVA CAVE; XML address = RVA + 0x400000)
 ;
 ; Cinematic mode (hold D-pad Down) cuts between cinematic shots, also while auto-drive (hold O in cinematic mode)
@@ -34,6 +34,10 @@
 ;     GTA VI renamed these classes, but their vtables keep the alphabetical source-file order of GTA V's
 ;     camFollowCamera, camFollowPedCamera, camFollowVehicleCamera (between camCinematicTrainTrackCamera and
 ;     camScriptedCamera).
+;   VT_THIRD_PERSON_CAMERA_NEW the vtable of class ThirdPersonCameraNew (0x1F13C983, the joaat of that name), the
+;     newer gameplay camera the game can use instead of the follow cameras, on foot and in vehicles alike; its
+;     +NEW_CAMERA_TARGET is the entity it follows, whose vtable is one of class CVehicle's in a vehicle (CPed's on
+;     foot)
 ;   GCAM camFrame the game camera (read directly by other systems, as freecam.asm writes it)
 ;   PAD1_HELD pad 1 held buttons (freecam.asm's pad layout; L3 0x200 as in vipatch.c)
 ; State: SETTINGS in the bss tail (zero at game start), reserved in caves.map.
@@ -51,6 +55,10 @@ org CAVE
 %define VT_CINEMODE_DIR   0x9F1BC00
 %define GP_DIR            0xADB8A30
 %define VT_FOLLOW_VEHICLE_CAMERA 0xA2E9608
+%define VT_THIRD_PERSON_CAMERA_NEW 0xA2DF1D8
+%define NEW_CAMERA_TARGET 0x258         ; the entity a ThirdPersonCameraNew follows
+%define VT_VEHICLE_FIRST  0xA38D858     ; class CVehicle (0xF820AAA9) has nine vtables, all in this range
+%define VT_VEHICLE_LAST   0xA38FDD8
 %define GCAM              0xD826970
 %define FREECAM_ON        0xE7C7E00     ; freecam.asm S+ST_ON
 %define PAD1_HELD         0xE063660     ; freecam.asm PAD0 + 0x30
@@ -139,10 +147,24 @@ autocam:
         mov     r8, [rsi+DIR_ACTIVE_CAMERA]     ; only in a vehicle: on foot the idle cinematic shots stay
         test    r8, r8
         jz      .out
-        mov     r8, [r8]
+        mov     r9, [r8]
         lea     rcx, [rel RVA(VT_FOLLOW_VEHICLE_CAMERA)]
-        cmp     r8, rcx
+        cmp     r9, rcx
+        je      .in_vehicle
+        lea     rcx, [rel RVA(VT_THIRD_PERSON_CAMERA_NEW)]
+        cmp     r9, rcx
         jne     .out
+        mov     r9, [r8+NEW_CAMERA_TARGET]      ; the newer camera serves both: in a vehicle only if it follows one
+        test    r9, r9
+        jz      .out
+        mov     r9, [r9]
+        lea     rcx, [rel RVA(VT_VEHICLE_FIRST)]
+        cmp     r9, rcx
+        jb      .out
+        lea     rcx, [rel RVA(VT_VEHICLE_LAST)]
+        cmp     r9, rcx
+        ja      .out
+.in_vehicle:
         ; The whole frame, so the shot's depth of field and blur go too; the packed position is copied raw.
 %assign offset 0
 %rep FRAME_SIZE / 16
