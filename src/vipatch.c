@@ -164,6 +164,7 @@ static void load_config(int n) {
                        "# Use 60 FPS OR 40 FPS, not both.\n"
                        "# 120 Hz = the payload switches the video output to 120 Hz itself (no PS Patch System needed; the display must support it).\n"
                        "# First person: R3 + D-pad Right. No clothing: R3 + D-pad Down. Freecam: R3 + D-pad Left.\n"
+                       "# Auto-drive chase cam (in cinematic mode): R3 + D-pad Up = on / off, L3 + D-pad Up / Down = further / closer.\n"
                        "# Radio: L3 + D-pad Right/Left = next/previous song on Custom. In the wheel on Custom: R2 / L2 = next/previous song, L3 = next folder (subfolders of radio/).\n"
                        "# Gyro aim: VI-PATCH tab > Camera > Gyro Aim (hold L2 on foot, turn the controller); more in gyro.txt.\n"
                        "# FOV: field of view from fov.txt (third person, fov=150), changed live while you play.\n"
