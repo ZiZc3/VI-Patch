@@ -1,7 +1,7 @@
 // VI-Patch radio player (vi-radio.elf): plays your music (mp3 / flac / wav / ogg) through the VI-Patch speaker
 // service in SceShellUI (UDP 127.0.0.1:9110, see svc/vi_radio_svc.c). Starts the service itself if needed.
 //   music:    /data/vi-patch/radio/  and  /mnt/usb0..7/radio/
-//   settings: /data/vi-patch/radio/radio.txt   (mode=car|always, shuffle=1, volume=70)
+//   settings: /data/vi-patch/radio/radio.txt   (mode=car|always, shuffle=1, volume=70, genre=0|1)
 //   control:  UDP 127.0.0.1:9112 (for the VI-PATCH Settings rows) or /data/vi-patch/radio/cmd.txt (fallback):
 //             next | prev | pause | resume | stop | vol N | mode car|always | status (UDP only: reply line)
 //   mode=car: plays only while the player is in a vehicle (read from GTA VI's memory), mode=always: everywhere.
@@ -112,11 +112,12 @@ static int g_shuffle = 1, g_volume = 70, g_mode_car = 1;
 static double g_target = -12;                 /* loudness=: LUFS every song is levelled to (0 = off) */
 static int g_user_pause;                      /* defined below (= 1: starts Off); declared here for autostart= */
 static int g_use_tags = 1;                     /* radio.txt tags=0: song names from file names only (issue #146) */
+static int g_genre_mode;                       /* radio.txt genre=1: recurse and group tracks by embedded genre */
 static void load_settings(void) {
     FILE *f = fopen(DIR_ "/radio.txt", "r");
     if (!f) {
         if ((f = fopen(DIR_ "/radio.txt", "w"))) {
-            fprintf(f, "# VI-Patch radio. Put music (mp3 / flac / wav / ogg) in /data/vi-patch/radio/ or USB:/radio/\n# mode=car: only in vehicles (pauses on foot), mode=always: everywhere\nmode=car\nshuffle=1\nvolume=70\n# autostart=1: play right away; 0: wait for Radio -> On in the VI-PATCH tab\nautostart=0\n");
+            fprintf(f, "# VI-Patch radio. Put music (mp3 / flac / wav / ogg) in /data/vi-patch/radio/ or USB:/radio/\n# mode=car: only in vehicles (pauses on foot), mode=always: everywhere\nmode=car\nshuffle=1\nvolume=70\ngenre=0\n# genre=1: recursively group music by embedded genre tags\n# autostart=1: play right away; 0: wait for Radio -> On in the VI-PATCH tab\nautostart=0\n");
             fclose(f);
         }
         return;
@@ -129,6 +130,7 @@ static void load_settings(void) {
         else if (!strncmp(l, "autostart=", 10)) g_user_pause = atoi(l + 10) == 0;
         else if (!strncmp(l, "loudness=", 9)) g_target = atof(l + 9);
         else if (!strncmp(l, "tags=", 5)) g_use_tags = atoi(l + 5) != 0;
+        else if (!strncmp(l, "genre=", 6)) g_genre_mode = atoi(l + 6) != 0;
     }
     fclose(f);
 }
@@ -138,15 +140,38 @@ static int g_nt;
    name = same station) with songs = one more folder. Each folder is its own playlist; the payload maps folder k to wheel
    station k and sends "folder k" when the player tunes it. folders.txt tells the payload the list. */
 #define MAXF 32
-static struct { char name[64]; int n, *ord, pos; double start; char dirs[4][256]; int nd; char shown[48]; int cover; } g_f[MAXF];
+typedef struct { char name[64]; int n, *ord, pos; double start; char dirs[4][256]; int nd; char shown[48]; int cover; } radio_folder;
+static radio_folder g_f[MAXF];
 static int g_nf, g_fcur;
 static int g_tf[MAXT];                          /* folder of each track */
+#define MAX_GENRES_PER_TRACK 8
+#define MAX_GENRE_STATIONS 16                  /* the wheel integration reads at most 16 groups */
+static int g_tgenre_n[MAXT], g_tgenre[MAXT][MAX_GENRES_PER_TRACK];
+static int g_genre_overflow_logged, g_genre_depth_logged;
 static int folder_of(const char *name) {
     for (int k = 0; k < g_nf; k++) if (!strcmp(g_f[k].name, name)) return k;
     if (g_nf >= MAXF) return -1;
     snprintf(g_f[g_nf].name, sizeof g_f[g_nf].name, "%s", name);
     return g_nf++;
 }
+static int genre_folder_of(const char *name) {
+    for (int k = 0; k < g_nf; k++) {
+        const unsigned char *a = (const unsigned char *)g_f[k].name, *b = (const unsigned char *)name;
+        int equal = 1;
+        while (*a && *b) {
+            unsigned char x = *a++, y = *b++;
+            if (x >= 'A' && x <= 'Z') x += 'a' - 'A';
+            if (y >= 'A' && y <= 'Z') y += 'a' - 'A';
+            if (x != y) { equal = 0; break; }
+        }
+        if (equal && !*a && !*b) return k;
+    }
+    if (g_nf >= MAX_GENRE_STATIONS) return -1;
+    snprintf(g_f[g_nf].name, sizeof g_f[g_nf].name, "%s", name);
+    return g_nf++;
+}
+static int genre_read_file(const char *path, char genres[MAX_GENRES_PER_TRACK][64]);
+static void scan_genres(const char *dir, int depth);
 static void scan_files(const char *dir, const char *fname) {
     DIR *d = opendir(dir);
     if (!d) return;
@@ -165,6 +190,87 @@ static void scan_files(const char *dir, const char *fname) {
         snprintf(p, sizeof p, "%s/%s", dir, e->d_name);
         g_tf[g_nt] = f;
         g_tracks[g_nt++] = strdup(p);
+    }
+    closedir(d);
+}
+static void genre_add_dir(int k, const char *dir) {
+    if (k < 0 || k >= g_nf || g_f[k].nd >= 4 || strlen(dir) >= sizeof g_f[k].dirs[0]) return;
+    for (int i = 0; i < g_f[k].nd; i++) if (!strcmp(g_f[k].dirs[i], dir)) return;
+    snprintf(g_f[k].dirs[g_f[k].nd++], sizeof g_f[k].dirs[0], "%s", dir);
+}
+static const char *radio_relative_path(const char *path) {
+    const char *found = NULL, *p = path;
+    while ((p = strstr(p, "/radio/"))) { found = p + 7; p = found; }
+    return found ? found : path;
+}
+static int has_genre(int t, int k) {
+    for (int i = 0; i < g_tgenre_n[t]; i++) if (g_tgenre[t][i] == k) return 1;
+    return 0;
+}
+static void scan_genre_file(const char *dir, const char *name) {
+    if (g_nt >= MAXT) return;
+    char path[512];
+    int n = snprintf(path, sizeof path, "%s/%s", dir, name);
+    if (n < 0 || (size_t)n >= sizeof path) { L("genre scan: path too long: %s/%s", dir, name); return; }
+    char genres[MAX_GENRES_PER_TRACK][64] = {{0}};
+    int ng = genre_read_file(path, genres);
+    if (!ng) { snprintf(genres[0], sizeof genres[0], "Uncategorized"); ng = 1; }
+    int ids[MAX_GENRES_PER_TRACK], ni = 0;
+    for (int i = 0; i < ng; i++) {
+        int k = genre_folder_of(genres[i]);
+        if (k < 0) {
+            if (!g_genre_overflow_logged) {
+                L("genre scan: station limit (%d) reached; additional genres are being ignored", MAX_GENRE_STATIONS);
+                g_genre_overflow_logged = 1;
+            }
+            continue;
+        }
+        int dup = 0;
+        for (int j = 0; j < ni; j++) if (ids[j] == k) dup = 1;
+        if (!dup) ids[ni++] = k;
+    }
+    if (!ni) return;
+    const char *relative = radio_relative_path(path);
+    int fresh[MAX_GENRES_PER_TRACK], nfresh = 0, same_path = 0;
+    for (int i = 0; i < ni; i++) {
+        int duplicate = 0;
+        for (int t = 0; t < g_nt && !duplicate; t++) {
+            if (!strcmp(g_tracks[t], path)) same_path = 1;
+            if (!strcmp(radio_relative_path(g_tracks[t]), relative)) {
+                if (has_genre(t, ids[i])) duplicate = 1;
+            }
+        }
+        if (!duplicate) fresh[nfresh++] = ids[i];
+    }
+    if (same_path || !nfresh) return;
+    g_tracks[g_nt] = strdup(path);
+    if (!g_tracks[g_nt]) return;
+    g_tgenre_n[g_nt] = nfresh;
+    for (int i = 0; i < nfresh; i++) {
+        int k = fresh[i];
+        g_tgenre[g_nt][i] = k;
+        genre_add_dir(k, dir);
+    }
+    g_nt++;
+}
+static void scan_genres(const char *dir, int depth) {
+    if (g_nt >= MAXT) return;
+    DIR *d = opendir(dir);
+    if (!d) return;
+    struct dirent *e;
+    while (g_nt < MAXT && (e = readdir(d))) {
+        if (e->d_name[0] == '.') continue;
+        char path[512];
+        int n = snprintf(path, sizeof path, "%s/%s", dir, e->d_name);
+        if (n < 0 || (size_t)n >= sizeof path) { L("genre scan: path too long: %s/%s", dir, e->d_name); continue; }
+        struct stat st;
+        if (lstat(path, &st)) continue;
+        if (S_ISREG(st.st_mode) && vr_is_audio(e->d_name)) scan_genre_file(dir, e->d_name);
+        else if (S_ISDIR(st.st_mode) && depth < 16) scan_genres(path, depth + 1);
+        else if (S_ISDIR(st.st_mode) && !g_genre_depth_logged) {
+            L("genre scan: directory depth limit reached; deeper folders are being ignored");
+            g_genre_depth_logged = 1;
+        }
     }
     closedir(d);
 }
@@ -224,7 +330,7 @@ static void station_info(int k) {
     for (int d = 0; d < g_f[k].nd; d++) {
         char p[512]; FILE *f;
         snprintf(p, sizeof p, "%s/station.txt", g_f[k].dirs[d]);
-        if ((f = fopen(p, "r"))) {
+        if (!g_genre_mode && (f = fopen(p, "r"))) {
             char l[128];
             while (fgets(l, sizeof l, f)) {
                 size_t m = strlen(l); while (m && (l[m - 1] == '\n' || l[m - 1] == '\r' || l[m - 1] == ' ')) l[--m] = 0;
@@ -273,6 +379,55 @@ static void scan(const char *dir) {
     for (int k = 0; k < nn; k++) { char p[512]; snprintf(p, sizeof p, "%s/%s", dir, names[k]); scan_files(p, names[k]); }
 }
 static int cmp(const void *a, const void *b) { return strcmp(*(char *const *)a, *(char *const *)b); }
+static int cmp_station(const void *a, const void *b) {
+    const unsigned char *x = (const unsigned char *)((const radio_folder *)a)->name;
+    const unsigned char *y = (const unsigned char *)((const radio_folder *)b)->name;
+    while (*x && *y) {
+        unsigned char a = *x++, b = *y++;
+        if (a >= 'A' && a <= 'Z') a += 'a' - 'A';
+        if (b >= 'A' && b <= 'Z') b += 'a' - 'A';
+        if (a != b) return a < b ? -1 : 1;
+    }
+    return *x ? 1 : *y ? -1 : 0;
+}
+static int g_track_order[MAXT], g_track_genre_order[MAXT][MAX_GENRES_PER_TRACK];
+static unsigned char g_track_genre_count_order[MAXT];
+static char *g_track_path_order[MAXT];
+static int cmp_track_order(const void *a, const void *b) {
+    return strcmp(g_tracks[*(const int *)a], g_tracks[*(const int *)b]);
+}
+static void sort_genre_tracks(void) {
+    for (int i = 0; i < g_nt; i++) g_track_order[i] = i;
+    qsort(g_track_order, (size_t)g_nt, sizeof g_track_order[0], cmp_track_order);
+    for (int i = 0; i < g_nt; i++) {
+        int src = g_track_order[i];
+        g_track_path_order[i] = g_tracks[src];
+        g_track_genre_count_order[i] = (unsigned char)g_tgenre_n[src];
+        memcpy(g_track_genre_order[i], g_tgenre[src], sizeof g_track_genre_order[i]);
+    }
+    memcpy(g_tracks, g_track_path_order, (size_t)g_nt * sizeof g_tracks[0]);
+    for (int i = 0; i < g_nt; i++) g_tgenre_n[i] = g_track_genre_count_order[i];
+    memcpy(g_tgenre, g_track_genre_order, (size_t)g_nt * sizeof g_tgenre[0]);
+}
+static void sort_genre_stations(void) {
+    char old[MAX_GENRE_STATIONS][64];
+    for (int k = 0; k < g_nf; k++) snprintf(old[k], sizeof old[k], "%s", g_f[k].name);
+    qsort(g_f, (size_t)g_nf, sizeof g_f[0], cmp_station);
+    for (int t = 0; t < g_nt; t++) for (int i = 0; i < g_tgenre_n[t]; i++) {
+        int old_id = g_tgenre[t][i], new_id = -1;
+        if (old_id < 0 || old_id >= g_nf) continue;
+        for (int k = 0; k < g_nf; k++) if (!strcmp(old[old_id], g_f[k].name)) { new_id = k; break; }
+        g_tgenre[t][i] = new_id;
+    }
+}
+static void track_swap(int a, int b) {
+    char *p = g_tracks[a]; g_tracks[a] = g_tracks[b]; g_tracks[b] = p;
+    int n = g_tgenre_n[a]; g_tgenre_n[a] = g_tgenre_n[b]; g_tgenre_n[b] = n;
+    int ids[MAX_GENRES_PER_TRACK];
+    memcpy(ids, g_tgenre[a], sizeof ids);
+    memcpy(g_tgenre[a], g_tgenre[b], sizeof ids);
+    memcpy(g_tgenre[b], ids, sizeof ids);
+}
 /* ---- song tags (issue #146): "Artist - Title" from the file's own tags, the file name when there are none ----
    MP3: ID3v2.2/2.3/2.4 (TIT2/TPE1, TT2/TP1; Latin-1, UTF-16 with BOM, UTF-16BE, UTF-8), else ID3v1 at the end.
    FLAC: VORBIS_COMMENT TITLE= / ARTIST=. Out as UTF-8, control chars become spaces. */
@@ -316,8 +471,37 @@ static void tg_text(const uint8_t *p, size_t len, char *o, size_t n) {   /* ID3 
     }
     o[k] = 0; tg_trim(o);
 }
+static void tg_append(char *dst, size_t n, const uint8_t *src, size_t len) {
+    if (!dst || n < 2 || !len) return;
+    size_t have = strlen(dst), room = n - have - 1;
+    if (!room) return;
+    if (have) { dst[have++] = ';'; room--; }
+    if (len > room) len = room;
+    memcpy(dst + have, src, len);
+    dst[have + len] = 0;
+}
+static const char *const tg_genres[] = {
+    "Blues", "Classic Rock", "Country", "Dance", "Disco", "Funk", "Grunge", "Hip-Hop", "Jazz", "Metal",
+    "New Age", "Oldies", "Other", "Pop", "R&B", "Rap", "Reggae", "Rock", "Techno", "Industrial",
+    "Alternative", "Ska", "Death Metal", "Pranks", "Soundtrack", "Euro-Techno", "Ambient", "Trip-Hop", "Vocal", "Jazz+Funk",
+    "Fusion", "Trance", "Classical", "Instrumental", "Acid", "House", "Game", "Sound Clip", "Gospel", "Noise",
+    "Alternative Rock", "Bass", "Soul", "Punk", "Space", "Meditative", "Instrumental Pop", "Instrumental Rock", "Ethnic", "Gothic",
+    "Darkwave", "Techno-Industrial", "Electronic", "Pop-Folk", "Eurodance", "Dream", "Southern Rock", "Comedy", "Cult", "Gangsta",
+    "Top 40", "Christian Rap", "Pop/Funk", "Jungle", "Native American", "Cabaret", "New Wave", "Psychedelic", "Rave", "Showtunes",
+    "Trailer", "Lo-Fi", "Tribal", "Acid Punk", "Acid Jazz", "Polka", "Retro", "Musical", "Rock & Roll", "Hard Rock",
+    "Folk", "Folk-Rock", "National Folk", "Swing", "Fast Fusion", "Bebob", "Latin", "Revival", "Celtic", "Bluegrass",
+    "Avantgarde", "Gothic Rock", "Progressive Rock", "Psychedelic Rock", "Symphonic Rock", "Slow Rock", "Big Band", "Chorus", "Easy Listening", "Acoustic",
+    "Humour", "Speech", "Chanson", "Opera", "Chamber Music", "Sonata", "Symphony", "Booty Bass", "Primus", "Porn Groove",
+    "Satire", "Slow Jam", "Club", "Tango", "Samba", "Folklore", "Ballad", "Power Ballad", "Rhythmic Soul", "Freestyle",
+    "Duet", "Punk Rock", "Drum Solo", "A Cappella", "Euro-House", "Dance Hall", "Goa", "Drum & Bass", "Club-House", "Hardcore",
+    "Terror", "Indie", "BritPop", "Negerpunk", "Polsk Punk", "Beat", "Christian Gangsta Rap", "Heavy Metal", "Black Metal", "Crossover",
+    "Contemporary Christian", "Christian Rock", "Merengue", "Salsa", "Thrash Metal", "Anime", "JPop", "Synthpop"
+};
+static const char *tg_genre_code(unsigned code) {
+    return code < sizeof tg_genres / sizeof tg_genres[0] ? tg_genres[code] : NULL;
+}
 static uint32_t tg_ss(const uint8_t *b) { return (uint32_t)(b[0] & 0x7F) << 21 | (uint32_t)(b[1] & 0x7F) << 14 | (uint32_t)(b[2] & 0x7F) << 7 | (b[3] & 0x7F); }
-static void tg_id3(FILE *f, char *ti, char *ar, size_t n) {
+static void tg_id3(FILE *f, char *ti, char *ar, size_t n, char *ge, size_t gn) {
     uint8_t h[10];
     if (fread(h, 1, 10, f) == 10 && !memcmp(h, "ID3", 3) && h[3] >= 2 && h[3] <= 4) {
         uint32_t sz = tg_ss(h + 6);
@@ -343,19 +527,33 @@ static void tg_id3(FILE *f, char *ti, char *ar, size_t n) {
                 if (!skip) {
                     if (!memcmp(fr, v == 2 ? "TT2" : "TIT2", v == 2 ? 3 : 4)) tg_text(fr + hl, fl, ti, n);
                     else if (!memcmp(fr, v == 2 ? "TP1" : "TPE1", v == 2 ? 3 : 4)) tg_text(fr + hl, fl, ar, n);
+                    else if (ge && !memcmp(fr, v == 2 ? "TCO" : "TCON", v == 2 ? 3 : 4)) {
+                        char value[160] = "";
+                        tg_text(fr + hl, fl, value, sizeof value);
+                        if (value[0]) tg_append(ge, gn, (const uint8_t *)value, strlen(value));
+                    }
                 }
                 at += hl + fl;
             }
         }
         free(t);
     }
-    if (ti[0]) return;
+    if (ti[0] && (!ge || ge[0])) return;
     uint8_t v1[128];                                           /* ID3v1: the last 128 bytes */
     if (!fseek(f, -128, SEEK_END) && fread(v1, 1, 128, f) == 128 && !memcmp(v1, "TAG", 3)) {
         size_t k = 0;
-        for (int i = 3; i < 33 && v1[i]; i++) tg_put(ti, n, &k, v1[i]);
-        ti[k] = 0; tg_trim(ti);
-        if (!ar[0]) { k = 0; for (int i = 33; i < 63 && v1[i]; i++) tg_put(ar, n, &k, v1[i]); ar[k] = 0; tg_trim(ar); }
+        if (!ti[0]) {
+            for (int i = 3; i < 33 && v1[i]; i++) tg_put(ti, n, &k, v1[i]);
+            ti[k] = 0; tg_trim(ti);
+        }
+        if (!ar[0]) {
+            k = 0; for (int i = 33; i < 63 && v1[i]; i++) tg_put(ar, n, &k, v1[i]);
+            ar[k] = 0; tg_trim(ar);
+        }
+        if (ge && !ge[0]) {
+            const char *genre = tg_genre_code(v1[127]);
+            if (genre) snprintf(ge, gn, "%s", genre);
+        }
     }
 }
 static int tg_key(const uint8_t *b, const char *k) {   /* case-insensitive prefix (no strncasecmp: PS5 libc imports) */
@@ -363,7 +561,7 @@ static int tg_key(const uint8_t *b, const char *k) {   /* case-insensitive prefi
     return 1;
 }
 static uint32_t tg_le(const uint8_t *b) { return b[0] | (uint32_t)b[1] << 8 | (uint32_t)b[2] << 16 | (uint32_t)b[3] << 24; }
-static void tg_flac(FILE *f, char *ti, char *ar, size_t n) {
+static void tg_flac(FILE *f, char *ti, char *ar, size_t n, char *ge, size_t gn) {
     uint8_t h[4];
     if (fread(h, 1, 4, f) != 4 || memcmp(h, "fLaC", 4)) return;
     for (int blocks = 0; blocks < 64 && fread(h, 1, 4, f) == 4; blocks++) {
@@ -380,6 +578,9 @@ static void tg_flac(FILE *f, char *ti, char *ar, size_t n) {
                         char *dst = NULL; uint32_t kl = 0;
                         if (cl > 6 && tg_key(b + at, "TITLE=")) { dst = ti; kl = 6; }
                         else if (cl > 7 && tg_key(b + at, "ARTIST=")) { dst = ar; kl = 7; }
+                        else if (ge && cl > 6 && tg_key(b + at, "GENRE=")) {
+                            tg_append(ge, gn, b + at + 6, cl - 6);
+                        }
                         if (dst && !dst[0]) {
                             size_t m = cl - kl < n - 1 ? cl - kl : n - 1;
                             memcpy(dst, b + at + kl, m); dst[m] = 0;
@@ -397,6 +598,174 @@ static void tg_flac(FILE *f, char *ti, char *ar, size_t n) {
         if (fseek(f, (long)len, SEEK_CUR)) return;
     }
 }
+static void tg_ogg_comments(FILE *f, char *ge, size_t n) {
+    uint8_t h[27], laces[255];
+    uint8_t *packet = malloc(1u << 20);
+    if (!packet) return;
+    size_t packet_len = 0;
+    int packet_no = 0, done = 0;
+    for (int pages = 0; pages < 256 && !done && fread(h, 1, sizeof h, f) == sizeof h; pages++) {
+        if (memcmp(h, "OggS", 4) || h[4] != 0 || fread(laces, 1, h[26], f) != h[26]) break;
+        for (unsigned i = 0; i < h[26]; i++) {
+            size_t len = laces[i];
+            if (packet_no == 1) {
+                if (len > (1u << 20) - packet_len || fread(packet + packet_len, 1, len, f) != len) { done = 1; break; }
+                packet_len += len;
+            } else if (fseek(f, (long)len, SEEK_CUR)) { done = 1; break; }
+            if (laces[i] < 255) {
+                if (packet_no == 1) { packet_no++; done = 1; break; }
+                packet_no++;
+                packet_len = 0;
+            }
+        }
+    }
+    if (packet_no == 2 && packet_len >= 11 && packet[0] == 3 && !memcmp(packet + 1, "vorbis", 6)) {
+        size_t at = 7;
+        uint32_t vendor = tg_le(packet + at); at += 4;
+        if (vendor <= packet_len - at) {
+            at += vendor;
+            if (at + 4 <= packet_len) {
+                uint32_t count = tg_le(packet + at); at += 4;
+                for (uint32_t i = 0; i < count && at + 4 <= packet_len; i++) {
+                    uint32_t len = tg_le(packet + at); at += 4;
+                    if (len > packet_len - at) break;
+                    if (len > 6 && tg_key(packet + at, "GENRE="))
+                        tg_append(ge, n, packet + at + 6, len - 6);
+                    at += len;
+                }
+            }
+        }
+    }
+    free(packet);
+}
+static void tg_wav_genre(FILE *f, char *ge, size_t n) {
+    uint8_t h[12];
+    if (fread(h, 1, sizeof h, f) != sizeof h || memcmp(h, "RIFF", 4) || memcmp(h + 8, "WAVE", 4)) return;
+    if (fseek(f, 0, SEEK_END)) return;
+    long end = ftell(f);
+    if (end < 12 || fseek(f, 12, SEEK_SET)) return;
+    for (int chunks = 0; chunks < 4096; chunks++) {
+        long start = ftell(f);
+        if (start < 0 || start + 8 > end || fread(h, 1, 8, f) != 8) break;
+        uint32_t len = tg_le(h + 4);
+        long data = ftell(f);
+        if (data < 0 || len > (uint32_t)(end - data)) break;
+        if (!memcmp(h, "LIST", 4) && len >= 4) {
+            uint8_t kind[4];
+            if (fread(kind, 1, 4, f) != 4) break;
+            long at = data + 4, stop = data + len;
+            while (at + 8 <= stop) {
+                uint8_t ih[8];
+                if (fseek(f, at, SEEK_SET) || fread(ih, 1, 8, f) != 8) break;
+                uint32_t ilen = tg_le(ih + 4);
+                long idata = at + 8;
+                if (ilen > (uint32_t)(stop - idata)) break;
+                if (!memcmp(kind, "INFO", 4) && (!memcmp(ih, "IGNR", 4) || !memcmp(ih, "GENR", 4))) {
+                    uint8_t value[256];
+                    size_t take = ilen < sizeof value ? ilen : sizeof value;
+                    if (!fseek(f, idata, SEEK_SET) && fread(value, 1, take, f) == take)
+                        tg_append(ge, n, value, strnlen((const char *)value, take));
+                }
+                at = idata + ilen + (ilen & 1);
+            }
+        } else if (!memcmp(h, "id3 ", 4) || !memcmp(h, "ID3 ", 4)) {
+            char ti[160] = "", ar[160] = "";
+            if (fseek(f, data, SEEK_SET)) break;
+            tg_id3(f, ti, ar, sizeof ti, ge, n);
+        }
+        long next = data + len + (len & 1);
+        if (next <= start || next > end || fseek(f, next, SEEK_SET)) break;
+    }
+}
+static int genre_equal(const char *a, const char *b) {
+    while (*a && *b) {
+        unsigned char x = (unsigned char)*a++, y = (unsigned char)*b++;
+        if (x >= 'A' && x <= 'Z') x += 'a' - 'A';
+        if (y >= 'A' && y <= 'Z') y += 'a' - 'A';
+        if (x != y) return 0;
+    }
+    return !*a && !*b;
+}
+static void genre_put(char genres[MAX_GENRES_PER_TRACK][64], int *count, const char *s, size_t len) {
+    while (len && (*s == ' ' || *s == '\t')) { s++; len--; }
+    while (len && (s[len - 1] == ' ' || s[len - 1] == '\t' || s[len - 1] == '\r' || s[len - 1] == '\n')) len--;
+    if (!len || *count >= MAX_GENRES_PER_TRACK) return;
+    char name[64];
+    if (len >= sizeof name) {
+        len = sizeof name - 1;
+        while (len && ((unsigned char)s[len] & 0xC0) == 0x80) len--;
+    }
+    size_t w = 0;
+    for (size_t i = 0; i < len; i++) if ((unsigned char)s[i] >= 0x20 && s[i] != 0x7f) name[w++] = s[i];
+    name[w] = 0;
+    if (!w) return;
+    for (int i = 0; i < *count; i++) if (genre_equal(genres[i], name)) return;
+    snprintf(genres[(*count)++], sizeof genres[0], "%s", name);
+}
+static void genre_put_token(char genres[MAX_GENRES_PER_TRACK][64], int *count, const char *s, size_t len) {
+    while (len && (*s == ' ' || *s == '\t')) { s++; len--; }
+    while (len && (s[len - 1] == ' ' || s[len - 1] == '\t')) len--;
+    if (!len) return;
+    if (*s == '(') {
+        size_t at = 0;
+        int found = 0;
+        while (at < len && s[at] == '(') {
+            size_t end = at + 1;
+            while (end < len && s[end] >= '0' && s[end] <= '9') end++;
+            if (end == at + 1 || end >= len || s[end] != ')') break;
+            unsigned code = 0; int valid = 1;
+            for (size_t i = at + 1; i < end; i++) {
+                if (code > 147) { valid = 0; break; }
+                code = code * 10 + (unsigned)(s[i] - '0');
+            }
+            const char *genre = valid ? tg_genre_code(code) : NULL;
+            if (genre) genre_put(genres, count, genre, strlen(genre));
+            found = 1;
+            at = end + 1;
+        }
+        if (found) return;
+    }
+    int digits = 1;
+    unsigned code = 0;
+    for (size_t i = 0; i < len; i++) {
+        if (s[i] < '0' || s[i] > '9') { digits = 0; break; }
+        if (code > 147) { code = 1000; break; }
+        code = code * 10 + (unsigned)(s[i] - '0');
+    }
+    if (digits) {
+        const char *genre = tg_genre_code(code);
+        if (genre) genre_put(genres, count, genre, strlen(genre));
+        return;
+    }
+    genre_put(genres, count, s, len);
+}
+static int genre_read_file(const char *path, char genres[MAX_GENRES_PER_TRACK][64]) {
+    char raw[1024] = "";
+    FILE *f = fopen(path, "rb");
+    if (!f) return 0;
+    const char *ext = strrchr(path, '.');
+    if (ext && !strcasecmp(ext, ".mp3")) {
+        char ti[160] = "", ar[160] = "";
+        tg_id3(f, ti, ar, sizeof ti, raw, sizeof raw);
+    } else if (ext && !strcasecmp(ext, ".flac")) {
+        char ti[160] = "", ar[160] = "";
+        tg_flac(f, ti, ar, sizeof ti, raw, sizeof raw);
+    } else if (ext && !strcasecmp(ext, ".ogg")) {
+        tg_ogg_comments(f, raw, sizeof raw);
+    } else if (ext && !strcasecmp(ext, ".wav")) {
+        tg_wav_genre(f, raw, sizeof raw);
+    }
+    fclose(f);
+    int count = 0;
+    const char *p = raw;
+    while (*p && count < MAX_GENRES_PER_TRACK) {
+        const char *end = p;
+        while (*end && *end != ';' && *end != '/' && *end != '|' && *end != ',') end++;
+        genre_put_token(genres, &count, p, (size_t)(end - p));
+        p = *end ? end + 1 : end;
+    }
+    return count;
+}
 static char g_song_ti[160], g_song_ar[160];   /* the song's title and artist (artist "" = none) for the wheel label */
 static const char *title_of(const char *p, char *out, size_t n) {
     g_song_ti[0] = g_song_ar[0] = 0;
@@ -405,8 +774,8 @@ static const char *title_of(const char *p, char *out, size_t n) {
         FILE *f = fopen(p, "rb");
         if (f) {
             const char *e = strrchr(p, '.');
-            if (e && !strcasecmp(e, ".flac")) tg_flac(f, ti, ar, sizeof ti);
-            else if (e && !strcasecmp(e, ".mp3")) tg_id3(f, ti, ar, sizeof ti);
+            if (e && !strcasecmp(e, ".flac")) tg_flac(f, ti, ar, sizeof ti, NULL, 0);
+            else if (e && !strcasecmp(e, ".mp3")) tg_id3(f, ti, ar, sizeof ti, NULL, 0);
             fclose(f);
         }
         if (ti[0]) {
@@ -914,28 +1283,51 @@ int main(void) {
     if (bind(g_ctl, (struct sockaddr *)&la, sizeof la)) { L("control port 9112 busy: cmd.txt only"); close(g_ctl); g_ctl = -1; }
 
     load_settings();
-    scan(DIR_);
-    for (int u = 0; u < 8; u++) { char p[32]; snprintf(p, sizeof p, "/mnt/usb%d/radio", u); scan(p); }
-    if (!g_nt) { notify("📻 no music found in %s or USB:/radio", DIR_); return 1; }
-    qsort(g_tracks, g_nt, sizeof g_tracks[0], cmp);
-    if (g_shuffle) {
-        srand((unsigned)time(NULL));
-        for (int i = g_nt - 1; i > 0; i--) { int j = rand() % (i + 1); char *x = g_tracks[i]; g_tracks[i] = g_tracks[j]; g_tracks[j] = x; }
+    if (g_genre_mode) {
+        scan_genres(DIR_, 0);
+        for (int u = 0; u < 8; u++) { char p[32]; snprintf(p, sizeof p, "/mnt/usb%d/radio", u); scan_genres(p, 0); }
+    } else {
+        scan(DIR_);
+        for (int u = 0; u < 8; u++) { char p[32]; snprintf(p, sizeof p, "/mnt/usb%d/radio", u); scan(p); }
     }
-    L("%d tracks, shuffle %d, volume %d, mode %s", g_nt, g_shuffle, g_volume, g_mode_car ? "car" : "always");
-    {   /* sorting / shuffling moved the tracks: their folder again from the path (parent "radio" = Custom) */
+    if (!g_nt) { notify("📻 no music found in %s or USB:/radio", DIR_); return 1; }
+    if (g_nt >= MAXT) L("track limit %d reached; additional audio files left out", MAXT);
+    if (g_genre_mode) {
+        sort_genre_stations();
+        sort_genre_tracks();
+        if (g_shuffle) {
+            srand((unsigned)time(NULL));
+            for (int i = g_nt - 1; i > 0; i--) track_swap(i, rand() % (i + 1));
+        }
+    } else {
+        qsort(g_tracks, g_nt, sizeof g_tracks[0], cmp);
+        if (g_shuffle) {
+            srand((unsigned)time(NULL));
+            for (int i = g_nt - 1; i > 0; i--) { int j = rand() % (i + 1); char *x = g_tracks[i]; g_tracks[i] = g_tracks[j]; g_tracks[j] = x; }
+        }
         for (int t = 0; t < g_nt; t++) {
             char d[512]; snprintf(d, sizeof d, "%s", g_tracks[t]);
             char *sl = strrchr(d, '/'); if (sl) *sl = 0;
             const char *pn = strrchr(d, '/'); pn = pn ? pn + 1 : d;
             g_tf[t] = folder_of(strcmp(pn, "radio") ? pn : "Custom");
         }
+    }
+    L("%d tracks, shuffle %d, volume %d, mode %s%s", g_nt, g_shuffle, g_volume, g_mode_car ? "car" : "always",
+      g_genre_mode ? ", genre stations" : "");
+    {
         FILE *ff = fopen(DIR_ "/folders.txt.tmp", "w");
         for (int k = 0; k < g_nf; k++) {
             g_f[k].ord = malloc(sizeof(int) * (size_t)g_nt);
             g_f[k].n = 0;
         }
-        for (int t = 0; t < g_nt; t++) if (g_tf[t] >= 0 && g_tf[t] < g_nf && g_f[g_tf[t]].ord) g_f[g_tf[t]].ord[g_f[g_tf[t]].n++] = t;
+        for (int t = 0; t < g_nt; t++) {
+            if (g_genre_mode) {
+                for (int i = 0; i < g_tgenre_n[t]; i++) {
+                    int k = g_tgenre[t][i];
+                    if (k >= 0 && k < g_nf && g_f[k].ord) g_f[k].ord[g_f[k].n++] = t;
+                }
+            } else if (g_tf[t] >= 0 && g_tf[t] < g_nf && g_f[g_tf[t]].ord) g_f[g_tf[t]].ord[g_f[g_tf[t]].n++] = t;
+        }
         if (ff) fprintf(ff, "%d\n", g_nf);
         mkdir(DIR_ "/covers", 0777);
         for (int k = 0; k < g_nf; k++) {

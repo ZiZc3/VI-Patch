@@ -164,7 +164,8 @@ static void load_config(int n) {
                        "# Use 60 FPS OR 40 FPS, not both.\n"
                        "# 120 Hz = the payload switches the video output to 120 Hz itself (no PS Patch System needed; the display must support it).\n"
                        "# First person: R3 + D-pad Right. No clothing: R3 + D-pad Down. Freecam: R3 + D-pad Left.\n"
-                       "# Radio: L3 + D-pad Right/Left = next/previous song on Custom. In the wheel on Custom: R2 / L2 = next/previous song, L3 = next folder (subfolders of radio/).\n"
+                       "# Radio: L3 + D-pad Right/Left = next/previous song on Custom. In the wheel on Custom: R2 / L2 = next/previous song, L3 = next playlist.\n"
+                       "# Radio: set genre=1 in radio.txt to recursively group the library by embedded genre tags.\n"
                        "# Gyro aim: VI-PATCH tab > Camera > Gyro Aim (hold L2 on foot, turn the controller); more in gyro.txt.\n"
                        "# FOV: field of view from fov.txt (third person, fov=150), changed live while you play.\n"
                        "# Radio: music in /data/vi-patch/radio or USB:/radio plays on the Custom station of the radio wheel.\n"
@@ -1237,15 +1238,25 @@ static int is_audio(const char *n) {
     const char *d = strrchr(n, '.');
     return d && (!strcasecmp(d, ".mp3") || !strcasecmp(d, ".flac") || !strcasecmp(d, ".wav") || !strcasecmp(d, ".ogg"));
 }
-static int dir_has_music(const char *p) {
-    DIR *d = opendir(p); struct dirent *e; int r = 0;
-    while (d && !r && (e = readdir(d))) if (e->d_name[0] != '.' && is_audio(e->d_name)) r = 1;
+static int dir_has_music(const char *p, int depth) {
+    if (depth > 16) return 0;
+    DIR *d = opendir(p); struct dirent *e; int found = 0;
+    while (d && !found && (e = readdir(d))) {
+        if (e->d_name[0] == '.') continue;
+        char path[512];
+        int n = snprintf(path, sizeof path, "%s/%s", p, e->d_name);
+        if (n < 0 || (size_t)n >= sizeof path) continue;
+        struct stat st;
+        if (lstat(path, &st)) continue;
+        if (S_ISREG(st.st_mode) && is_audio(e->d_name)) found = 1;
+        else if (S_ISDIR(st.st_mode) && depth < 16) found = dir_has_music(path, depth + 1);
+    }
     if (d) closedir(d);
-    return r;
+    return found;
 }
 static int music_present(void) {
-    if (dir_has_music(RADIO_DIR)) return 1;
-    for (int u = 0; u < 8; u++) { char p[32]; snprintf(p, sizeof p, "/mnt/usb%d/radio", u); if (dir_has_music(p)) return 1; }
+    if (dir_has_music(RADIO_DIR, 0)) return 1;
+    for (int u = 0; u < 8; u++) { char p[32]; snprintf(p, sizeof p, "/mnt/usb%d/radio", u); if (dir_has_music(p, 0)) return 1; }
     return 0;
 }
 static uint32_t fnv32(const unsigned char *b, unsigned n) { uint32_t h = 2166136261u; for (unsigned i = 0; i < n; i++) { h ^= b[i]; h *= 16777619u; } return h; }
@@ -1285,7 +1296,7 @@ static void radio_txt_volume(int pct) {      /* volume= line of the player's rad
     buf[n] = 0;
     if (!had) {                              /* same text the player writes when the file is missing, our volume */
         o = (size_t)snprintf(out, sizeof out, "# VI-Patch radio. Put music (mp3 / flac / wav / ogg) in /data/vi-patch/radio/ or USB:/radio/\n"
-            "# mode=car: only in vehicles (pauses on foot), mode=always: everywhere\nmode=car\nshuffle=1\nvolume=%d\n"
+            "# mode=car: only in vehicles (pauses on foot), mode=always: everywhere\nmode=car\nshuffle=1\nvolume=%d\ngenre=0\n# genre=1: recursively group music by embedded genre tags\n"
             "# autostart=1: play right away; 0: wait for Radio -> On in the VI-PATCH tab\nautostart=0\n", pct);
     } else {
         for (char *l = buf; *l && o < sizeof out - 64;) {
