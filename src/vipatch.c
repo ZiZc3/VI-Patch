@@ -1238,15 +1238,25 @@ static int is_audio(const char *n) {
     const char *d = strrchr(n, '.');
     return d && (!strcasecmp(d, ".mp3") || !strcasecmp(d, ".flac") || !strcasecmp(d, ".wav") || !strcasecmp(d, ".ogg"));
 }
-static int dir_has_music(const char *p) {
-    DIR *d = opendir(p); struct dirent *e; int r = 0;
-    while (d && !r && (e = readdir(d))) if (e->d_name[0] != '.' && is_audio(e->d_name)) r = 1;
+static int dir_has_music(const char *p, int depth) {
+    if (depth > 16) return 0;
+    DIR *d = opendir(p); struct dirent *e; int found = 0;
+    while (d && !found && (e = readdir(d))) {
+        if (e->d_name[0] == '.') continue;
+        char path[512];
+        int n = snprintf(path, sizeof path, "%s/%s", p, e->d_name);
+        if (n < 0 || (size_t)n >= sizeof path) continue;
+        struct stat st;
+        if (lstat(path, &st)) continue;
+        if (S_ISREG(st.st_mode) && is_audio(e->d_name)) found = 1;
+        else if (S_ISDIR(st.st_mode) && depth < 16) found = dir_has_music(path, depth + 1);
+    }
     if (d) closedir(d);
-    return r;
+    return found;
 }
 static int music_present(void) {
-    if (dir_has_music(RADIO_DIR)) return 1;
-    for (int u = 0; u < 8; u++) { char p[32]; snprintf(p, sizeof p, "/mnt/usb%d/radio", u); if (dir_has_music(p)) return 1; }
+    if (dir_has_music(RADIO_DIR, 0)) return 1;
+    for (int u = 0; u < 8; u++) { char p[32]; snprintf(p, sizeof p, "/mnt/usb%d/radio", u); if (dir_has_music(p, 0)) return 1; }
     return 0;
 }
 static uint32_t fnv32(const unsigned char *b, unsigned n) { uint32_t h = 2166136261u; for (unsigned i = 0; i < n; i++) { h ^= b[i]; h *= 16777619u; } return h; }
