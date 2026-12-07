@@ -97,3 +97,5 @@ own    | 0xE802800 | 0xE802C00   | Custom radio           |          | radiomult
 own    | 0xE802C00 | 0xE802C80   | Custom radio           |          | station bitmap RIBM (1024 sound ids get our music: folder stations, live label hop; ri.c v2)
 own    | 0xE802D00 | 0xE802F40   | Custom radio           |          | iconpick v2 (runs/iconhold): code 0x73 B, data +0x80, 16 entries {grc, img, uitex} at +0xC0
 own    | 0xE803000 | 0xE803040   | Dismemberment          |          | gDM cave asm/gore_dm_own.asm 54 B + DM_CH float at 0xE803038 (dm_tick)
+own    | 0xE803100 | 0xE8031E0   | Offline Store notice   |          | asm/store_notice.asm: sel 57 B, net 76 B at +0x40, state {pend, ms, count} at 0xE8031C0
+own    | 0xE8031E0 | 0xE803600   | Offline Store notice   |          | Back button row (24 B) + box text 0xE803200..0xE803600 (sn_tick, store.txt)
