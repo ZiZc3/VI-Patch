@@ -72,6 +72,8 @@ VI-Patch is a set of patches for Grand Theft Auto VI. Use them with [PS Patch Sy
 
 - **No criminal profile**: crimes no longer lower your criminal profile. It always shows Professional, like a new game, also on old saves.
 
+- **Allow recording everywhere**: the game never pauses the PS5's gameplay recording or blocks screenshots and broadcasting, so "Gameplay recording paused because you entered a blocked scene" no longer comes (the Store page in the pause menu, for one).
+
 - **No Vignette**: no dark corners when you drive fast or aim.
 
 - **No Dark Edges**: removes the darkening at the top, bottom and sides of the screen.
@@ -144,6 +146,7 @@ You need a PS5 with **[PS Patch System](https://github.com/illusionyy/ps-patch-s
 > Gore dead bodies=0
 > No criminal profile=0
 > Explosion dismemberment=0
+> Allow recording everywhere=0
 > Freecam=0
 > Gyro aim=0
 > Custom radio=0
