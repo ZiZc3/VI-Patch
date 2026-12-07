@@ -298,4 +298,11 @@
       <Line Type="bytes" Address="0x0617a657" Value="eb" />
     </PatchList>
   </Metadata>
+  <Metadata Title="Grand Theft Auto VI" Name="Allow recording everywhere" Note="The game never pauses PS5 gameplay recording or blocks screenshots and broadcasting (no blocked scene message, for example on the Store page)." Author="ZiZc3" PatchVer="1.0" AppVer="01.002.001" AppElf="eboot.bin">
+    <PatchList>
+      <Line Type="bytes" Address="0x089aeac8" Value="eb4d" />
+      <Line Type="bytes" Address="0x09156151" Value="eb" />
+      <Line Type="bytes" Address="0x09156190" Value="eb" />
+    </PatchList>
+  </Metadata>
 </Patch>

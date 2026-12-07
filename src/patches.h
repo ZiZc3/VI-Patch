@@ -58,6 +58,19 @@ static const struct pline gNCP[] = {
 static const struct pline gEXD[] = {
   {0x5d7a657, 1, "73", "eb"},
 };
+/* Allow recording everywhere: the game never stops PS5 video recording, screenshots, broadcasting or screen sharing, so
+   "Gameplay recording paused because you entered a blocked scene" no longer comes (the Store page, for one). Every
+   blocked scene goes through one counted wrapper 0x85AEA30 on the share object 0xE428440: the first block stores the
+   feature mask (0x27 by default) at +0x28 and calls sceShareFeatureProhibit, the last unblock calls
+   sceShareFeaturePermit with +0x28 and clears it. 0x85AEAC8 (mov edi,eax) -> jmp to the function's end: no store, no
+   prohibit; +0x28 stays 0, so the unblock has nothing to permit. The movie player 0x8D55EB0 prohibits video recording
+   itself while a video plays: its two checks 0x8D56151 / 0x8D56190 always take the "already done" branch, so its flag
+   stays 0 and it never permits either. Share Play (feature 0x10, wrapper 0x85AE940) is left as it is. */
+static const struct pline gAR[] = {
+  {0x85aeac8, 2, "89c7", "eb4d"},
+  {0x8d56151, 1, "75", "eb"},
+  {0x8d56190, 1, "75", "eb"},
+};
 /* Dismemberment row (payload only, own block): bullet cut chance = max(game chance, DM_CH) at the roll 0x50F36D2 (asm/gore_dm_own.asm;
    DM_CH float at 0xE803038 is written by dm_tick, not part of the lines) + whole arm / leg allowed (the upper-arm / thigh
    bit filter "and [rbp-0x80], rcx" at 0x50F3BB8 -> nop). Console-tested 2026-12-04 (100 % = one shot). */
@@ -485,6 +498,7 @@ static const struct pgroup GROUPS[] = {
   {"Gore dead bodies", 0, 1, gGD},
   {"No criminal profile", 0, 4, gNCP},
   {"Explosion dismemberment", 0, 1, gEXD},
+  {"Allow recording everywhere", 0, sizeof gAR / sizeof gAR[0], gAR},
   {"Unlock hidden settings", 1, sizeof g_names / sizeof g_names[0], g_names},
   {"Ultrawide 21:9", 0, 3, gW21},
   {"Ultrawide 32:9", 0, 3, gW32},
