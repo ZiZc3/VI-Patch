@@ -1825,6 +1825,41 @@ static void ri_song(void) {
 #define RI_LBL_OBJ 0x80616726D10ull
 static uint64_t g_lbl_obj, g_lbl_orig; static char g_lbl_last[RI_LBL_N]; static int g_lbl_pre, g_lbl_on;
 static int g_lv_req; static int64_t g_lv_req_t; static char g_lv_prev[RI_LBL_N];   /* live label: the text changed (lv_tick) */
+/* The game rebuilds its text now and then (console 2026-12-07: the captured object's memory held other data after some
+   rests, and the wheel showed "Thrillbilly Mud Club Radio" with no song and no hint): the wheel then gets a new object
+   for key 0xFD094486. Arm the one-shot capture again, so the next wheel view of Custom finds it and writes "Custom" into
+   it, as at the first view. Only when the object stays wrong for 10 s while the game runs: while the game is suspended
+   for rest mode, the object reads wrong for a moment and is fine again after the wake (console 2026-12-07). The game
+   runs while the inject cave's call count (RS +0x30) keeps moving; a second without it starts the 10 s again.
+   Wrong = gone (empty, unreadable, not the text class, no string), or holding another text after it had worked (the
+   game reused it); one that never held Custom's name is left alone as before. Only while the site is the names jump
+   (else the icon hook has it), at most every 10 s, 30 times per game. The first-view address RI_LBL_OBJ is not used
+   again: it held for the game's first text load only. */
+static uint64_t g_lbl_good, g_lbl_lost; static uint32_t g_lbl_calls; static int g_lbl_rearms, g_lbl_bad, g_lbl_blips;
+static int64_t g_lbl_rearm_t, g_lbl_live_t, g_lbl_ran_t, g_lbl_seen_t;
+static void ri_label_lost(uint64_t obj, const char *why) {
+    int64_t now = now_ms(); uint32_t calls = 0;
+    phys_rw(g_base + RI_ST + 0x30, &calls, 4, 0);
+    g_lbl_bad++;
+    if (now - g_lbl_seen_t > 1000) g_lbl_live_t = 0;             /* no check for a second: the payload was suspended too */
+    g_lbl_seen_t = now;
+    if (calls != g_lbl_calls) { g_lbl_calls = calls; g_lbl_ran_t = now; }
+    if (now - g_lbl_ran_t > 1000) { g_lbl_live_t = 0; return; }   /* the game has not run for a second */
+    if (!g_lbl_live_t) g_lbl_live_t = now;
+    if (now - g_lbl_live_t < 10000) return;
+    if (obj != g_lbl_lost) { g_lbl_lost = obj; lg("Radio inject: wheel label object %llx %s", (unsigned long long)obj, why); }
+    uint8_t site[8];
+    if (g_lbl_rearms >= 30 || now - g_lbl_rearm_t < 10000 || phys_rw(g_base + CAP_SITE, site, 8, 0) || memcmp(site, CAP_SITE_PAY, 8)) return;
+    g_lbl_rearm_t = now; g_lbl_bad = 0; g_lbl_live_t = 0;
+    lg("Radio inject: arming the name capture again (%d of 30)", ++g_lbl_rearms);
+    rc_cap_install();
+}
+static void ri_label_fine(uint64_t obj) {     /* the label works with this object */
+    if (g_lbl_bad && g_lbl_blips < 10) {
+        g_lbl_blips++; lg("Radio inject: wheel label object %llx read wrong %d time(s), fine again", (unsigned long long)obj, g_lbl_bad);
+    }
+    g_lbl_bad = 0; g_lbl_live_t = 0; g_lbl_good = obj; g_lbl_lost = 0;
+}
 static void ri_label(void) {
     if (g_rc_cap == 1 && !g_lbl_pre) {             /* first view: fill the capture slot ourselves (lowbit) */
         uint32_t hits = 0; uint64_t vt = 0, str = 0; char tail[20] = {0};
@@ -1837,7 +1872,11 @@ static void ri_label(void) {
     }
     if (g_rc_cap != 2) return;
     uint64_t obj = 0, vt = 0, str = 0, a = g_base + RI_LBL_A, b = g_base + RI_LBL_B;
-    if (phys_rw(g_base + CAP_RES, &obj, 8, 0) || !obj || rc_rd(obj, &vt, 8) || vt != g_base + 0xA7B7D20u - 0x400000u || rc_rd(obj + 8, &str, 8) || !str) return;
+    if (phys_rw(g_base + CAP_RES, &obj, 8, 0)) return;
+    if (!obj || rc_rd(obj, &vt, 8)) { ri_label_lost(obj, "is gone (unreadable): the game rebuilt its text"); return; }
+    if (vt != g_base + 0xA7B7D20u - 0x400000u || rc_rd(obj + 8, &str, 8) || !str) {
+        ri_label_lost(obj, "is no text object any more: the game rebuilt its text"); return;
+    }
     int mine = str == a || str == b;
     if (obj != g_lbl_obj) { g_lbl_obj = obj; g_lbl_orig = 0; g_lbl_last[0] = 0; }
     if (!mine) {   /* take the object only while it still holds the hidden station's own name: if the game reused it for
@@ -1848,13 +1887,15 @@ static void ri_label(void) {
             if (warned != str) {
                 warned = str;
                 for (size_t i = 0; i < sizeof cur - 1; i++) if ((unsigned char)cur[i] < 0x20) cur[i] = '.';
-                lg("Radio inject: wheel label object %llx now holds \"%s\" (string %llx): not Custom's, left alone", (unsigned long long)obj, cur, (unsigned long long)str);
+                lg("Radio inject: wheel label object %llx now holds \"%s\" (string %llx): not Custom's, not written", (unsigned long long)obj, cur, (unsigned long long)str);
             }
+            if (obj == g_lbl_good) ri_label_lost(obj, "was reused for another text");
             return;
         }
         g_lbl_orig = str; g_lbl_last[0] = 0;
         lg("Radio inject: wheel label object %llx (string %llx)", (unsigned long long)obj, (unsigned long long)str);
     }
+    ri_label_fine(obj);
     /* radio on (any station, like the game's stations) held 0.5 s, and a song name from the player */
     uint64_t ro = 0; uint8_t on = 0; char song[128] = {0}, t[RI_LBL_N], now[RI_LBL_N];
     rc_rd(g_base + 0xDCEC6C0u, &ro, 8); if (ro) rc_rd(ro + 0x1008, &on, 1);
@@ -2784,7 +2825,7 @@ static void game_loop(pid_t pid, uint64_t base, const struct pgroup *fovg) {
     int64_t cave_at = 0;
     g_pid = pid; g_base = base; g_game = 1; g_cave = 0; g_mem_t = g_mem_p = 0; g_own_last = 0xffffffffu; memset(g_tog_last, 0xff, sizeof g_tog_last); g_uw_last = -1; g_mb_on = -1; g_mb_saved = 0; g_hz_state = 0; g_hz_nre = 0; g_pad_state = 0; g_hz_arms = 0; g_rows_reset = 0; g_wx_last = 0; g_td_last = 0; g_sn_last = 0; g_fc_init = 0; g_gy_init = 0;
     g_gyr_last = -1; g_fpfov_last = -1; g_rv_last = -1;   /* new game: the rows start empty, put the saved values back */
-    g_rc_state = 0; g_rc_stable = 0; g_rc_obj = 0; g_rc_play = 0; g_rc_cap = 0; g_ri = 0; g_ri_target = 0xFFFF; g_ri_st = 0; g_rw_cb = 0; g_rw_note = 0; g_rw_entry = -1; g_ri_blank = 0; g_lbl_obj = 0; g_lbl_orig = 0; g_lbl_last[0] = 0; g_lbl_pre = 0; g_lbl_on = 0; g_ic = 0; g_ic_tex = 0; g_ic_orig = 0; g_ic_slot = 0; g_ic_img = 0; g_ri_iconkey = 0; g_ip = 0; g_fic_n = 1; g_fic_i = 0; g_fold = 0; g_ip_pinned = 0; memset(g_fic_tex, 0, sizeof g_fic_tex); memset(g_fic_img, 0, sizeof g_fic_img); memset(g_fic_ui, 0, sizeof g_fic_ui);
+    g_rc_state = 0; g_rc_stable = 0; g_rc_obj = 0; g_rc_play = 0; g_rc_cap = 0; g_ri = 0; g_ri_target = 0xFFFF; g_ri_st = 0; g_rw_cb = 0; g_rw_note = 0; g_rw_entry = -1; g_ri_blank = 0; g_lbl_obj = 0; g_lbl_orig = 0; g_lbl_last[0] = 0; g_lbl_pre = 0; g_lbl_on = 0; g_lbl_good = 0; g_lbl_lost = 0; g_lbl_rearms = 0; g_lbl_bad = 0; g_lbl_blips = 0; g_lbl_calls = 0; g_lbl_rearm_t = 0; g_lbl_live_t = 0; g_lbl_ran_t = 0; g_lbl_seen_t = 0; g_ic = 0; g_ic_tex = 0; g_ic_orig = 0; g_ic_slot = 0; g_ic_img = 0; g_ri_iconkey = 0; g_ip = 0; g_fic_n = 1; g_fic_i = 0; g_fold = 0; g_ip_pinned = 0; memset(g_fic_tex, 0, sizeof g_fic_tex); memset(g_fic_img, 0, sizeof g_fic_img); memset(g_fic_ui, 0, sizeof g_fic_ui);
     lv_reset(); memset(g_rbm, 0, sizeof g_rbm); g_rbm_dirty = 1; g_lv_mute = 0xFFFF; g_lv_blankhop = 0;
     cf_reset();
     for (;;) {
