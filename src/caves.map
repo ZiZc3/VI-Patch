@@ -93,7 +93,8 @@ own    | 0xE802000 | 0xE8021A0   | Custom radio           |          | gate / qu
 own    | 0xE802200 | 0xE802230   | Custom radio           |          | next-skip cave (1.9.1: 0x8F6B744)
 own    | 0xE802300 | 0xE8023C0   | Custom radio           |          | one-shot name capture, CAP_CAVE 179 B (1.9.1: 0x8F6B600)
 own    | 0xE802400 | 0xE802440   | Custom radio           |          | "no song line" cave RI_BLANK v2 37 B + hop station ptr RI_BLANK_HOP 0xE802438 (1.9.1: 0x8F6AFE0)
-own    | 0xE802800 | 0xE802C00   | Custom radio           |          | radiomulti/cave ri.c v2 radio inject, 630 B used (1.9.1: 0x8F6B9A0)
+own    | 0xE802800 | 0xE802C00   | Custom radio           |          | radioinject/ri.c v2 radio inject, 918 B used (1.9.1: 0x8F6B9A0)
 own    | 0xE802C00 | 0xE802C80   | Custom radio           |          | station bitmap RIBM (1024 sound ids get our music: folder stations, live label hop; ri.c v2)
+own    | 0xE802C80 | 0xE802CA0   | Custom radio           |          | radio inject RIOW (ri.c v2 struct RO): which wave player of Custom has the music, 24 B
 own    | 0xE802D00 | 0xE802F40   | Custom radio           |          | iconpick v2 (runs/iconhold): code 0x73 B, data +0x80, 16 entries {grc, img, uitex} at +0xC0
 own    | 0xE803000 | 0xE803040   | Dismemberment          |          | gDM cave asm/gore_dm_own.asm 54 B + DM_CH float at 0xE803038 (dm_tick)
