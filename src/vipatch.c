@@ -808,7 +808,8 @@ static const char ST_DEFAULT[] =
     "GTA+ Elegy widebody\n"
     "Caledonia Boulevard garage\n"
     "Vehicles not sold in story mode\n"
-    "Paid with in-game cash.\n";
+    "Paid with in-game cash.\n"
+    "What you can buy, and when, is limited by your story progress (act).\n";
 static int64_t g_store_mtime = -1;
 static uint32_t g_store_count;
 static size_t utf8_cut(const char *s, size_t n) {      /* n, moved back so no UTF-8 sequence is split */
@@ -855,7 +856,7 @@ static int store_text_write(void) {
 }
 static void store_tick(void) {                           /* once a second while the game runs */
     if (!g_game) { g_store_mtime = -1; g_store_count = 0; return; }
-    if (!g_own || g_store_mtime < 0 || lines_state(gSN, 6) != S_DONE) return;
+    if (!g_own || g_store_mtime < 0 || lines_state(gSN, sizeof gSN / sizeof gSN[0]) != S_DONE) return;
     struct stat st;
     int64_t mt = stat(ST_FILE, &st) ? 0 : (int64_t)st.st_mtime;
     if (mt != g_store_mtime) store_text_write();        /* edited (or removed: the default comes back) */
