@@ -172,7 +172,7 @@ static void load_config(int n) {
                        "# No criminal profile: crimes no longer lower your criminal profile; it always shows Professional.\n"
                        "# Explosion dismemberment: every explosion near a person blows arms, legs and heads off (also dead bodies).\n"
                        "# Offline Store notice: Store in the pause menu shows the text of store.txt instead of the empty page and\n"
-                       "# the network error, and the Store dot is hidden.\n\n");
+                       "# the network error, and the Store dot is hidden. For offline play only.\n\n");
             for (int i = 0; i < n; i++) fprintf(f, "%s=%d\n", GROUPS[i].name, GROUPS[i].def);
             fclose(f);
         }
@@ -804,14 +804,8 @@ static void dm_tick(void) {
 #define ST_LINE  120
 _Static_assert(ST_LINES * ST_LINE + (ST_LINES - 1) * 3 < ST_TMAX, "store text limits must fit ST_TMAX");
 static const char ST_DEFAULT[] =
-    "Custom Store (to do)\n"
-    "A store for content you cannot buy or reach offline.\n"
-    "Planned:\n"
-    "GTA+ Elegy widebody\n"
-    "Caledonia Boulevard garage\n"
-    "Vehicles not sold in story mode\n"
-    "Paid with in-game cash.\n"
-    "What you can buy, and when, is limited by your story progress (act).\n";
+    "The Store needs a PSN connection and is not available offline.\n"
+    "You can change this text in /data/vi-patch/store.txt.\n";
 static int64_t g_store_mtime = -1;
 static uint32_t g_store_count;
 static size_t utf8_cut(const char *s, size_t n) {      /* n, moved back so no UTF-8 sequence is split */
@@ -856,6 +850,21 @@ static int store_text_write(void) {
     g_store_mtime = stat(ST_FILE, &st) ? 0 : (int64_t)st.st_mtime;
     lg("Offline Store notice: text %u bytes", (unsigned)n);
     return 0;
+}
+/* gSN's state for own_tick. The dot byte 0x51C7A09 may already be in place from the XML "No Store dot": the rest still
+   original then counts as S_ORIG (apply_group writes the same byte again), not S_MIXED. */
+#define SN_DOT_RVA 0x51c7a09u
+static int sn_state(void) {
+    int n = sizeof gSN / sizeof gSN[0], orig = 0, done = 0, dot_done = 0;
+    for (int i = 0; i < n; i++) {
+        int s = lines_state(&gSN[i], 1);
+        if (s == S_FAIL) return S_FAIL;
+        if (s == S_ORIG) orig++;
+        else if (s == S_DONE) { done++; if (gSN[i].rva == SN_DOT_RVA) dot_done = 1; }
+    }
+    if (done == n) return S_DONE;
+    if (orig == n || (dot_done && done == 1 && orig == n - 1)) return S_ORIG;
+    return S_MIXED;
 }
 static void store_tick(void) {                           /* once a second while the game runs */
     if (!g_game) { g_store_mtime = -1; g_store_count = 0; return; }
@@ -2831,8 +2840,12 @@ static void own_tick(void) {
     for (int i = 0; i < ng; i++) {
         const struct pgroup *g = &GROUPS[i];
         if (!g_on[i] || !in_own(g)) continue;
-        int st = g_own ? group_state(g_base, g) : S_FAIL;
-        if (st == S_DONE) { lg("%s: already in place (own memory block)", g->name); continue; }
+        int st = !g_own ? S_FAIL : g->l == gSN ? sn_state() : group_state(g_base, g);
+        if (st == S_DONE) {
+            lg("%s: already in place (own memory block)", g->name);
+            if (g->l == gSN) store_text_write();         /* payload restarted mid-game: follow store.txt again */
+            continue;
+        }
         if (g->l == gSN && st == S_ORIG && store_text_write()) { lg("%s: SKIPPED (no text)", g->name); bad++; continue; }
         if (st != S_ORIG || apply_group(g_base, g)) { lg("%s: SKIPPED (own memory block %s, state %d)", g->name, g_own ? "there" : "not made", st); bad++; continue; }
         lg("%s: applied (own memory block)", g->name); ok++;
