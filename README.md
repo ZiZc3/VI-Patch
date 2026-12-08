@@ -72,7 +72,7 @@ VI-Patch is a set of patches for Grand Theft Auto VI. Use them with [PS Patch Sy
 
 - **No criminal profile**: crimes no longer lower your criminal profile. It always shows Professional, like a new game, also on old saves.
 
-- **Offline Store notice** (payload): selecting **Store** in the pause menu shows a short notice in the game's own box with a **Back** button, instead of the empty Store page and the "No Network Connection" error. The text comes from `/data/vi-patch/store.txt` (made on first use; one line per line, read again when you change it). Also hides the yellow dot on Store, which never clears offline (the XML has that part as **No Store dot**; both can be on together). For offline play only: online it shows the notice instead of the Store.
+- **Offline Store notice** (payload): selecting **Store** in the pause menu shows a short notice in the game's own box with a **Back** button, instead of the empty Store page and the "No Network Connection" error. The text comes from `/data/vi-patch/store.txt` (made on first use; one line per line, read again when you change it). Also hides the yellow dot on Store, which never clears offline (the XML has that part as **No Store dot**; both can be on together). Not tested online; turn it off before playing online.
 
 - **No Vignette**: no dark corners when you drive fast or aim.
 

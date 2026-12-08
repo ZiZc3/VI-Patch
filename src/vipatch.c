@@ -842,25 +842,24 @@ static size_t store_text_build(char *out) {
 static int store_text_write(void) {
     static char t[ST_TMAX], chk[ST_TMAX];
     size_t n = store_text_build(t);
+    struct stat st;                                     /* noted on failure too: the next edit tries again, no log every second */
+    g_store_mtime = stat(ST_FILE, &st) ? 0 : (int64_t)st.st_mtime;
     if (!n) { lg("Offline Store notice: " ST_FILE " has no text"); return -1; }
     if (phys_rw(g_base + ST_TEXT, t, n + 1, 1) || phys_rw(g_base + ST_TEXT, chk, n + 1, 0) || memcmp(t, chk, n + 1)) {
         lg("Offline Store notice: text write FAILED"); return -1;
     }
-    struct stat st;
-    g_store_mtime = stat(ST_FILE, &st) ? 0 : (int64_t)st.st_mtime;
     lg("Offline Store notice: text %u bytes", (unsigned)n);
     return 0;
 }
-/* gSN's state for own_tick. The dot byte 0x51C7A09 may already be in place from the XML "No Store dot": the rest still
-   original then counts as S_ORIG (apply_group writes the same byte again), not S_MIXED. */
-#define SN_DOT_RVA 0x51c7a09u
+/* gSN's state for own_tick. The Store dot (gSN's only 1-byte line) may already be in place from the XML "No Store dot":
+   the rest still original then counts as S_ORIG (apply_group writes the same byte again), not S_MIXED. */
 static int sn_state(void) {
     int n = sizeof gSN / sizeof gSN[0], orig = 0, done = 0, dot_done = 0;
     for (int i = 0; i < n; i++) {
         int s = lines_state(&gSN[i], 1);
         if (s == S_FAIL) return S_FAIL;
         if (s == S_ORIG) orig++;
-        else if (s == S_DONE) { done++; if (gSN[i].rva == SN_DOT_RVA) dot_done = 1; }
+        else if (s == S_DONE) { done++; if (gSN[i].n == 1) dot_done = 1; }
     }
     if (done == n) return S_DONE;
     if (orig == n || (dot_done && done == 1 && orig == n - 1)) return S_ORIG;
@@ -2843,7 +2842,10 @@ static void own_tick(void) {
         int st = !g_own ? S_FAIL : g->l == gSN ? sn_state() : group_state(g_base, g);
         if (st == S_DONE) {
             lg("%s: already in place (own memory block)", g->name);
-            if (g->l == gSN) store_text_write();         /* payload restarted mid-game: follow store.txt again */
+            if (g->l == gSN) {                           /* payload restarted mid-game: follow store.txt again */
+                store_text_write();
+                phys_rw(g_base + ST_COUNT, &g_store_count, 4, 0);   /* boxes already shown: no stale "shown" line */
+            }
             continue;
         }
         if (g->l == gSN && st == S_ORIG && store_text_write()) { lg("%s: SKIPPED (no text)", g->name); bad++; continue; }
