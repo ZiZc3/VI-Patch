@@ -1235,16 +1235,7 @@ static void gy_tick(void) {
 #define RC_LOG    RADIO_DIR "/custom.log"
 #define RC_CLONE  0xE7C6000u
 #define RC_HASH   0xF60CF1EAu        /* joaat("vip_radio_custom"); names table answers it with "Custom" */
-static int is_audio(const char *n) {
-    const char *d = strrchr(n, '.');
-    return d && (!strcasecmp(d, ".mp3") || !strcasecmp(d, ".flac") || !strcasecmp(d, ".wav") || !strcasecmp(d, ".ogg"));
-}
-static int dir_has_music(const char *p) {
-    DIR *d = opendir(p); struct dirent *e; int r = 0;
-    while (d && !r && (e = readdir(d))) if (e->d_name[0] != '.' && is_audio(e->d_name)) r = 1;
-    if (d) closedir(d);
-    return r;
-}
+#include "radio_scan.h"             /* #204: root + first-level album folders, same places the player scans */
 static int music_present(void) {
     if (dir_has_music(RADIO_DIR)) return 1;
     for (int u = 0; u < 8; u++) { char p[32]; snprintf(p, sizeof p, "/mnt/usb%d/radio", u); if (dir_has_music(p)) return 1; }
