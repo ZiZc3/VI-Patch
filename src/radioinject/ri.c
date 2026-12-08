@@ -12,6 +12,10 @@
  * has not had yet (else both would carry that tick: a 5 ms click); not at once, because its voice is silent for its
  * first 20 to 50 ms (a gap when it got the music at its start). Players of other sound ids (RIBM: folder stations,
  * live label hop) get the block as before.
+ * Car radio and headphones do not get a player each: a wave player belongs to the station's current song, and one
+ * player serves every source tuned to it (console 2026-12-08: car radio and headphones on the hidden station, three
+ * get-ins, three get-outs, headphones put on beside the playing car; no second player in any tick). So the song
+ * change is the only time two players of RS.target render together.
  * Code pages are execute-only: no constants in memory (K() = immediates), the link fails if anything lands in .rodata.
  */
 typedef unsigned char u8; typedef unsigned short u16; typedef unsigned int u32; typedef unsigned long long u64;
