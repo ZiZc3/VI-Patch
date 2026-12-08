@@ -89,6 +89,7 @@ own    | 0xE800600 | 0xE800800   | Gyro aim               |          | gyro/link
 own    | 0xE800800 | 0xE800900   | Gyro aim               |          | constants (gyro/link.ld .rodata), 120 B used
 own    | 0xE800900 | 0xE800A00   | Gyro aim               |          | settings / state (gyro.c struct S, GY_S)
 own    | 0xE801000 | 0xE801100   | Color filter           |          | own presets' params (CF_HOST_BUF, 21 x 12 B)
+own    | 0xE801100 | 0xE801200   | Color filter           |          | apply hook asm/cf_apply_own.asm 108 B + CF_OWN_IDX / CF_OWN_STR at 0xE8011F0 (cf_tick, #206)
 own    | 0xE802000 | 0xE8021A0   | Custom radio           |          | gate / quiet / randpick / notrack caves (1.9.1: 0x8F6B400..)
 own    | 0xE802200 | 0xE802230   | Custom radio           |          | next-skip cave (1.9.1: 0x8F6B744)
 own    | 0xE802300 | 0xE8023C0   | Custom radio           |          | one-shot name capture, CAP_CAVE 179 B (1.9.1: 0x8F6B600)
