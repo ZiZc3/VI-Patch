@@ -16,6 +16,7 @@ ZONES = {"text": (0x8F692DC, 0x8F6C000), "bss": (0xE7C54E8, 0xE7C8000), "own": (
 XML_BASE = 0x400000                 # PS Patch System XML addresses are VAs with the eboot at 0x400000
 SKIP_DIRS = {"third_party"}
 SKIP_FILES = {"ri_icon.h"}          # texture data, no addresses
+XML_OWNER = {"Gyro aim": "Gyro aim XML"}   # XML builds whose caves differ from the payload mod of the same name
 
 
 def zone_of(a):
@@ -94,7 +95,7 @@ def uses_xml(path):
     out = []
     lines = open(path, encoding="utf-8").read().splitlines()
     for md in ET.parse(path).getroot().iter("Metadata"):
-        name = md.get("Name")
+        name = XML_OWNER.get(md.get("Name"), md.get("Name"))
         for ln in md.iter("Line"):
             a = int(ln.get("Address"), 16) - XML_BASE
             if zone_of(a):

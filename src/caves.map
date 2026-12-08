@@ -33,7 +33,8 @@ text   | 0x8F6A220 | 0x8F6A26C   | Ultrawide 32:9         | uw       |
 text   | 0x8F6A270 | 0x8F6A39E   | FOV                    |          | asm/fov.asm (hook 0x8F6A2C1)
 text   | 0x8F6A39E | 0x8F6A3F6   | No clothing            |          |
 text   | 0x8F6A400 | 0x8F6A5FA   | Weather fix            |          |
-text   | 0x8F6A600 | 0x8F6A940   | Gyro aim               |          | XML build (gyro/xml .text, 820 B used); the payload gyro is in "own"
+text   | 0x8F6A600 | 0x8F6A940   | Gyro aim XML           |          | XML build (gyro/xml .text, 820 B used); the payload gyro is in "own"
+text   | 0x8F6A940 | 0x8F6AB0A   | Gyro aim XML           |          | XML build (gyro/xml .text2, 458 B; 1.9.2..1.9.5: 0x8F6BC00, inside ViceTuner v1.32 frame gen, #178)
 text   | 0x8F6AB60 | 0x8F6AB9B   | Dismemberment 25%      | dism     | asm/gore_dm_xml.asm (IMM 0.25), XML only
 text   | 0x8F6AB60 | 0x8F6AB9B   | Dismemberment 50%      | dism     | asm/gore_dm_xml.asm (IMM 0.5), XML only
 text   | 0x8F6AB60 | 0x8F6AB9B   | Dismemberment 100%     | dism     | asm/gore_dm_xml.asm (IMM 1.0), XML only
@@ -46,7 +47,6 @@ text   | 0x8F6B000 | 0x8F6B3B1   | Freecam                |          | asm/freec
 text   | 0x8F6B700 | 0x8F6B744   | Custom radio           |          | radio/custom/offcave.asm (clone mode: tv.txt; written by radiocustom.elf)
 text   | 0x8F6B780 | 0x8F6B880   | Custom radio           |          | radio/custom/skipcave.asm (clone mode: tv.txt; written by radiocustom.elf)
 text   | 0x8F6B880 | 0x8F6B992   | Unlock hidden settings |          | names cave 2 / owntab
-text   | 0x8F6BC00 | 0x8F6BDD0   | Gyro aim               |          | XML build (gyro/xml .text2, 458 B used)
 text   | 0x8F6BE00 | 0x8F6BEF0   | 120 Hz                 |          | hz120/hzopen.asm
 text   | 0x8F6BF00 | 0x8F6BF5A   | No Bloom               |          |
 text   | 0x8F6BFA8 | 0x8F6BFF8   | FOV                    |          | asm/fov_fp.asm
@@ -64,7 +64,7 @@ text   | 0x8F692DC | 0x8F6C000   | GTA VI TR              | ext      | Turkish l
 bss    | 0xE7C5500 | 0xE7C5518   | Own block loader       |          | {u64 mmap, u32 req, u32 prot, u64 result}
 bss    | 0xE7C5600 | 0xE7C56D0   | Unlock hidden settings |          | row blocks 21-22 (Gore Dead Bodies, Dismemberment; 1.9.4)
 bss    | 0xE7C6000 | 0xE7C6B00   | Custom radio           |          | clone station (0x670) + asset copy (+0x700, up to 0x400)
-bss    | 0xE7C6B00 | 0xE7C6C10   | Gyro aim               |          | XML build state (gyro/xml) (no constants: its link.ld asserts an empty .rodata)
+bss    | 0xE7C6B00 | 0xE7C6C10   | Gyro aim XML           |          | XML build state (gyro/xml) (no constants: its link.ld asserts an empty .rodata)
 bss    | 0xE7C6CC0 | 0xE7C6F60   | Custom radio           |          | song text, labels A/B, inject state, icon, counters
 bss    | 0xE7C7020 | 0xE7C70F0   | Unlock hidden settings |          | row blocks 17-18 (No Camera Shake, Gyro Sensitivity Y)
 bss    | 0xE7C7180 | 0xE7C71C0   | Custom radio           |          | name capture result (ptr, hits, 0x30 copy)
