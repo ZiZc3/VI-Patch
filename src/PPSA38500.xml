@@ -298,4 +298,9 @@
       <Line Type="bytes" Address="0x0617a657" Value="eb" />
     </PatchList>
   </Metadata>
+  <Metadata Title="Grand Theft Auto VI" Name="No Store dot" Note="Hides the yellow dot on Store in the pause menu. Offline the Store page never loads, so the dot never clears. The payload option Offline Store notice includes it." Author="ZiZc3" PatchVer="1.0" AppVer="01.002.001" AppElf="eboot.bin">
+    <PatchList>
+      <Line Type="bytes" Address="0x055c7a09" Value="eb" />
+    </PatchList>
+  </Metadata>
 </Patch>

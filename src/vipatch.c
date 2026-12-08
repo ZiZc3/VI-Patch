@@ -170,7 +170,9 @@ static void load_config(int n) {
                        "# Radio: music in /data/vi-patch/radio or USB:/radio plays on the Custom station of the radio wheel.\n"
                        "# Color filter: Color Filter and Filter Strength rows in the VI-PATCH tab (colorfilter.txt).\n"
                        "# No criminal profile: crimes no longer lower your criminal profile; it always shows Professional.\n"
-                       "# Explosion dismemberment: every explosion near a person blows arms, legs and heads off (also dead bodies).\n\n");
+                       "# Explosion dismemberment: every explosion near a person blows arms, legs and heads off (also dead bodies).\n"
+                       "# Offline Store notice: Store in the pause menu shows the text of store.txt instead of the empty page and\n"
+                       "# the network error, and the Store dot is hidden. For offline play only.\n\n");
             for (int i = 0; i < n; i++) fprintf(f, "%s=%d\n", GROUPS[i].name, GROUPS[i].def);
             fclose(f);
         }
@@ -788,6 +790,90 @@ static void dm_tick(void) {
     int r = dm_apply(v);
     lg("Dismemberment row: %u%%%s", v, r ? " (FAILED: bytes not as expected)" : "");
     if (!r) { if (v) notify("Dismemberment %u%%", v); else notify("Dismemberment off (game default)"); }
+}
+/* ---- Offline Store notice (gSN, asm/store_notice.asm): the text of the game's network box after a Store selection.
+   /data/vi-patch/store.txt, UTF-8, one line per line (made with the default below when missing). store_text_write puts it
+   in ST_TEXT as one string with the game's line break "~n~": from own_tick before the group goes in (or when it is
+   already in), and from store_tick whenever the file changes. A file with only blank lines is "no text": at game start
+   the notice is skipped, later the previous text stays. At most ST_LINES lines of ST_LINE bytes, which always fit ST_TMAX (8 x 120 + 7 "~n~" = 981 B); longer
+   lines are cut and lines past the limit dropped, both logged. The title is the game's own "Store" label. */
+#define ST_FILE  DIR_ "/store.txt"
+#define ST_COUNT 0xE8031C8u
+#define ST_TEXT  0xE803200u
+#define ST_TMAX  0x400u
+#define ST_LINES 8
+#define ST_LINE  120
+_Static_assert(ST_LINES * ST_LINE + (ST_LINES - 1) * 3 < ST_TMAX, "store text limits must fit ST_TMAX");
+static const char ST_DEFAULT[] =
+    "The Store needs a PSN connection and is not available offline.\n"
+    "You can change this text in /data/vi-patch/store.txt.\n";
+static int64_t g_store_mtime = -1;
+static uint32_t g_store_count;
+static size_t utf8_cut(const char *s, size_t n) {      /* n, moved back so no UTF-8 sequence is split */
+    while (n && ((unsigned char)s[n] & 0xC0) == 0x80) n--;
+    return n;
+}
+static size_t store_text_build(char *out) {
+    static char raw[4096];
+    size_t len = 0;
+    FILE *f = fopen(ST_FILE, "r");
+    if (!f && (f = fopen(ST_FILE, "w"))) { fputs(ST_DEFAULT, f); fclose(f); lg("Offline Store notice: wrote " ST_FILE); f = fopen(ST_FILE, "r"); }
+    if (f) { len = fread(raw, 1, sizeof raw - 1, f); fclose(f); }
+    if (!len) { len = sizeof ST_DEFAULT - 1; memcpy(raw, ST_DEFAULT, len); }
+    raw[len] = 0;
+    char *p = raw;
+    if ((unsigned char)p[0] == 0xEF && (unsigned char)p[1] == 0xBB && (unsigned char)p[2] == 0xBF) p += 3;   /* BOM */
+    size_t o = 0, keep = 0; int lines = 0, cut = 0;     /* keep = length up to the last non-empty line */
+    while (*p && lines < ST_LINES) {
+        char *e = strchr(p, '\n'), *next = e ? e + 1 : p + strlen(p);
+        size_t n = (size_t)((e ? e : next) - p);
+        while (n && (p[n - 1] == '\r' || p[n - 1] == ' ' || p[n - 1] == '\t')) n--;
+        if (n > ST_LINE) { n = utf8_cut(p, ST_LINE); cut++; }
+        if (lines) { memcpy(out + o, "~n~", 3); o += 3; }
+        memcpy(out + o, p, n); o += n; lines++;
+        if (n) keep = o;
+        p = next;
+    }
+    while (*p == '\r' || *p == '\n' || *p == ' ' || *p == '\t') p++;
+    if (cut) lg("Offline Store notice: %d line(s) longer than %d bytes cut", cut, ST_LINE);
+    if (*p) lg("Offline Store notice: only the first %d lines are shown, the rest of " ST_FILE " is left out", ST_LINES);
+    out[keep] = 0;
+    return keep;
+}
+static int store_text_write(void) {
+    static char t[ST_TMAX], chk[ST_TMAX];
+    size_t n = store_text_build(t);
+    struct stat st;                                     /* noted on failure too: the next edit tries again, no log every second */
+    g_store_mtime = stat(ST_FILE, &st) ? 0 : (int64_t)st.st_mtime;
+    if (!n) { lg("Offline Store notice: " ST_FILE " has no text"); return -1; }
+    if (phys_rw(g_base + ST_TEXT, t, n + 1, 1) || phys_rw(g_base + ST_TEXT, chk, n + 1, 0) || memcmp(t, chk, n + 1)) {
+        lg("Offline Store notice: text write FAILED"); return -1;
+    }
+    lg("Offline Store notice: text %u bytes", (unsigned)n);
+    return 0;
+}
+/* gSN's state for own_tick. The Store dot (gSN's only 1-byte line) may already be in place from the XML "No Store dot":
+   the rest still original then counts as S_ORIG (apply_group writes the same byte again), not S_MIXED. */
+static int sn_state(void) {
+    int n = sizeof gSN / sizeof gSN[0], orig = 0, done = 0, dot_done = 0;
+    for (int i = 0; i < n; i++) {
+        int s = lines_state(&gSN[i], 1);
+        if (s == S_FAIL) return S_FAIL;
+        if (s == S_ORIG) orig++;
+        else if (s == S_DONE) { done++; if (gSN[i].n == 1) dot_done = 1; }
+    }
+    if (done == n) return S_DONE;
+    if (orig == n || (dot_done && done == 1 && orig == n - 1)) return S_ORIG;
+    return S_MIXED;
+}
+static void store_tick(void) {                           /* once a second while the game runs */
+    if (!g_game) { g_store_mtime = -1; g_store_count = 0; return; }
+    if (!g_own || g_store_mtime < 0 || lines_state(gSN, sizeof gSN / sizeof gSN[0]) != S_DONE) return;
+    struct stat st;
+    int64_t mt = stat(ST_FILE, &st) ? 0 : (int64_t)st.st_mtime;
+    if (mt != g_store_mtime) store_text_write();        /* edited (or removed: the default comes back) */
+    uint32_t c;
+    if (!phys_rw(g_base + ST_COUNT, &c, 4, 0) && c != g_store_count) { g_store_count = c; lg("Offline Store notice: shown (%u)", c); }
 }
 /* No Motion Blur: gMB only stops the settings loader, which ran at boot, so the two strength floats it wrote
    (3rd person, first person) are zeroed here while the patch is on and given back when it goes off. */
@@ -2754,8 +2840,16 @@ static void own_tick(void) {
     for (int i = 0; i < ng; i++) {
         const struct pgroup *g = &GROUPS[i];
         if (!g_on[i] || !in_own(g)) continue;
-        int st = g_own ? group_state(g_base, g) : S_FAIL;
-        if (st == S_DONE) { lg("%s: already in place (own memory block)", g->name); continue; }
+        int st = !g_own ? S_FAIL : g->l == gSN ? sn_state() : group_state(g_base, g);
+        if (st == S_DONE) {
+            lg("%s: already in place (own memory block)", g->name);
+            if (g->l == gSN) {                           /* payload restarted mid-game: follow store.txt again */
+                store_text_write();
+                phys_rw(g_base + ST_COUNT, &g_store_count, 4, 0);   /* boxes already shown: no stale "shown" line */
+            }
+            continue;
+        }
+        if (g->l == gSN && st == S_ORIG && store_text_write()) { lg("%s: SKIPPED (no text)", g->name); bad++; continue; }
         if (st != S_ORIG || apply_group(g_base, g)) { lg("%s: SKIPPED (own memory block %s, state %d)", g->name, g_own ? "there" : "not made", st); bad++; continue; }
         lg("%s: applied (own memory block)", g->name); ok++;
     }
@@ -2766,6 +2860,7 @@ static void fov_tick(void) {
     int t, p;
     fpfov_tick();                            /* VI-PATCH > Camera > First Person FOV row -> g_fp_pct (100 = Off) */
     dm_tick();                               /* VI-PATCH > Gore > Dismemberment row (1.9.4) */
+    store_tick();                            /* Offline Store notice: store.txt edits, log */
     radvol_tick();                           /* VI-PATCH > Experimental > Radio Volume row -> player "vol N" */
     fov_read(&t, &p);
     if (g_game) rows_tick();

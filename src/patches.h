@@ -66,6 +66,25 @@ static const struct pline gDM[] = {
   {0x50f3bb8, 4, "48214d80", "0f1f4000"},
   {0x50f36d2, 8, "c5f057c9c5f82ec1", "e929f97009909090"},
 };
+/* Offline Store notice (payload only, own block; asm/store_notice.asm). Offline the pause menu's Store page cannot load:
+   it shows empty tiles for 10 s, then the game's "No Network Connection (Error: 0x50150001)" box. Here that box comes at
+   once and shows the text of /data/vi-patch/store.txt (written to 0xE803200 by store_text_write) under the title "Store" with
+   one Back button; the game's own flow still closes the box and the page. Lines: the three caves and the button row (own
+   block), the Store dot (pause menu field +0x85 = "Store not visited yet", profile setting 0x4B2 == 0, 0x51C7A09 jne ->
+   jmp: always "visited"), then the three call sites (rel32 only): Store selection 0x8C21397 (pass-through, notes the
+   time), the network box's alert_push_text call 0x82E9069 (our title, text and Back within 5 s of a Store selection)
+   and the tunable-int native's call 0x6C21D6A (the Store page's 10 s wait, tunable 0xA30317CF, answers 0 within 5 s of
+   a Store selection). */
+static const struct pline gSN[] = {
+  {0xe803100, 57, "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000", "81fe6b5c3c6e752c813a8c9841b87524837a0402751e837a08007518448b1d1dc459fc44891d9a000000c7058c00000001000000e9d7af7af4"},
+  {0xe803140, 76, "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000", "81fe3e979741753f833d710000000074368b05e9c359fc2b05670000003d881300007723c7055200000000000000ff0554000000bed9797e48488d1580000000488d0d59000000e9e4219cf6"},
+  {0xe803600, 52, "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000", "81ffcf1703a3752781fe10270000751f833da9fbffff0074168b0521bf59fc2b059ffbffff3d88130000770331c0c3e9bcf1e3f2"},
+  {0xe8031e0, 24, "000000000000000000000000000000000000000000000000", "1b32e1300000000000000000000000000000000000000000"},
+  {0x51c7a09, 1, "75", "eb"},
+  {0x8c21398, 4, "74cd38fa", "641dbe05"},
+  {0x82e906a, 4, "02c3edfc", "d2a05106"},
+  {0x6c21d6b, 4, "810aa2fa", "9118be07"},
+};
 static const struct pline gNB[] = {   /* No Bloom (BLOOM.md): 2-preset cave on the shared modifier slot (+ PhotoMode_BloomMin); the force line 0xa727e9 is shared with No lens flare and handled in vipatch.c */
   {0x8f6bf00, 90, "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000", "533d2c5e924b7405e8c33aa1fa0fb7157cb28204488b356db282044885f6743831c94839d173314889cb48c1e304813c1e0f58a145740548ffc1ebe6488b7c1e084885ff7412c5fa10051a0cf600beffffffffe8783aa1fa5bc3"},
   {0xa732ba, 5, "e811c7f002", "e8418c4f08"},
@@ -485,6 +504,7 @@ static const struct pgroup GROUPS[] = {
   {"Gore dead bodies", 0, 1, gGD},
   {"No criminal profile", 0, 4, gNCP},
   {"Explosion dismemberment", 0, 1, gEXD},
+  {"Offline Store notice", 0, sizeof gSN / sizeof gSN[0], gSN},
   {"Unlock hidden settings", 1, sizeof g_names / sizeof g_names[0], g_names},
   {"Ultrawide 21:9", 0, 3, gW21},
   {"Ultrawide 32:9", 0, 3, gW32},
