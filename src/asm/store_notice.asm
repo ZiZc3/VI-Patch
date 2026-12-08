@@ -7,10 +7,10 @@
 ; event is the pause menu's Store selection (listener 0x6E3C5C6B, item_selected 0xB841988C, index 2, list 0) it notes
 ; the time (game real-time ms clock 0xAD9F540, runs in the pause menu).
 ; Site 2 0x82E9069 (show_network_alert 0x82E8DC0: call alert_push_text 0x51C5370, 5 B) -> net. Title 0x4197973E
-; ("No Network Connection") within 30 s of a Store selection: title "Store" 0x487E79D9, our text, our buttons.
+; ("No Network Connection") within 5 s of a Store selection: title "Store" 0x487E79D9, our text, our buttons.
 ; Site 3 0x6C21D6A (script native 0xC98E688B5DA1FF94, tunable int: call 0x16427F0 with edi = hash, esi = default, 5 B)
 ; -> tun. The Store page's script reads tunable 0xA30317CF (default 10000 ms) every frame and calls the network gate
-; once that much time has passed since the page opened. Within 30 s of a Store selection that read answers 0, so the
+; once that much time has passed since the page opened. Within 5 s of a Store selection that read answers 0, so the
 ; gate (and our box) comes on the next frame instead of after 10 s. Every other tunable read goes to the game.
 ; Registers: all sites are calls, so rax, r11 and the flags are free; argument registers keep their values except
 ; the three net replaces. Game code pages are execute-only: data lives here in the own block.
@@ -49,7 +49,7 @@ net:
     je .go
     mov eax, [rel CLOCK_MS]
     sub eax, [rel SN_MS]
-    cmp eax, 30000
+    cmp eax, 5000
     ja .go
     mov dword [rel SN_PEND], 0
     inc dword [rel SN_COUNT]
@@ -70,7 +70,7 @@ tun:
     je .go
     mov eax, [rel CLOCK_MS]
     sub eax, [rel SN_MS]
-    cmp eax, 30000
+    cmp eax, 5000
     ja .go
     xor eax, eax
     ret

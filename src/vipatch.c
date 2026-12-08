@@ -794,13 +794,15 @@ static void dm_tick(void) {
 /* ---- Offline Store notice (gSN, asm/store_notice.asm): the text of the game's network box after a Store selection.
    /data/vi-patch/store.txt, UTF-8, one line per line (made with the default below when missing). store_tick writes it to
    ST_TEXT as one string with the game's line break "~n~" before the group goes in, and again whenever the file
-   changes. At most ST_LINES lines of ST_LINE bytes; the title is the game's own "Store" label. */
+   changes. At most ST_LINES lines of ST_LINE bytes, which always fit ST_TMAX (8 x 120 + 7 "~n~" = 981 B); longer
+   lines are cut and lines past the limit dropped, both logged. The title is the game's own "Store" label. */
 #define ST_FILE  DIR_ "/store.txt"
 #define ST_COUNT 0xE8031C8u
 #define ST_TEXT  0xE803200u
 #define ST_TMAX  0x400u
-#define ST_LINES 12
+#define ST_LINES 8
 #define ST_LINE  120
+_Static_assert(ST_LINES * ST_LINE + (ST_LINES - 1) * 3 < ST_TMAX, "store text limits must fit ST_TMAX");
 static const char ST_DEFAULT[] =
     "Custom Store (to do)\n"
     "A store for content you cannot buy or reach offline.\n"
@@ -826,19 +828,20 @@ static size_t store_text_build(char *out) {
     raw[len] = 0;
     char *p = raw;
     if ((unsigned char)p[0] == 0xEF && (unsigned char)p[1] == 0xBB && (unsigned char)p[2] == 0xBF) p += 3;   /* BOM */
-    size_t o = 0, keep = 0; int lines = 0;               /* keep = length up to the last non-empty line */
+    size_t o = 0, keep = 0; int lines = 0, cut = 0;     /* keep = length up to the last non-empty line */
     while (*p && lines < ST_LINES) {
         char *e = strchr(p, '\n'), *next = e ? e + 1 : p + strlen(p);
         size_t n = (size_t)((e ? e : next) - p);
         while (n && (p[n - 1] == '\r' || p[n - 1] == ' ' || p[n - 1] == '\t')) n--;
-        if (n > ST_LINE) n = utf8_cut(p, ST_LINE);
-        size_t need = (lines ? 3 : 0) + n;
-        if (o + need >= ST_TMAX) break;
+        if (n > ST_LINE) { n = utf8_cut(p, ST_LINE); cut++; }
         if (lines) { memcpy(out + o, "~n~", 3); o += 3; }
         memcpy(out + o, p, n); o += n; lines++;
         if (n) keep = o;
         p = next;
     }
+    while (*p == '\r' || *p == '\n' || *p == ' ' || *p == '\t') p++;
+    if (cut) lg("Offline Store notice: %d line(s) longer than %d bytes cut", cut, ST_LINE);
+    if (*p) lg("Offline Store notice: only the first %d lines are shown, the rest of " ST_FILE " is left out", ST_LINES);
     out[keep] = 0;
     return keep;
 }
