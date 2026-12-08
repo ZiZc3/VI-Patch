@@ -42,6 +42,7 @@
 #include <ps5/kernel.h>
 #include <ps5/klog.h>
 #include "colorfilter.h"   /* before patches.h: Color filter types (PR #105, SoftCastleCode) */
+#include "label_text.h"    /* radio-wheel label match, shared with tests/test_label_text.c */
 #ifdef PRIVATE
 #include "patches_private.h"
 #else
@@ -1844,7 +1845,7 @@ static void ri_label(void) {
                       another text (mixed wheel names, user 2026-12-03), writing would put "Custom" on that other name */
         static const char want[] = "Thrillbilly Mud Club Radio"; char cur[sizeof want] = {0}; static uint64_t warned;
         int rr = rc_rd(str, cur, sizeof want - 1);   /* its own name, or "Custom" written into it in place (rc_cap_poll) */
-        if (rr || (memcmp(cur, want, sizeof want - 1) && memcmp(cur, "Custom\0illy Mud Club Radio", sizeof want - 1))) {
+        if (rr || !label_text_is_custom(cur, sizeof cur)) {
             if (warned != str) {
                 warned = str;
                 for (size_t i = 0; i < sizeof cur - 1; i++) if ((unsigned char)cur[i] < 0x20) cur[i] = '.';
