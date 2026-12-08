@@ -40,6 +40,8 @@ VI-Patch is a set of patches for Grand Theft Auto VI. Use them with [PS Patch Sy
 
 - **Close game fix**: fixes the hang and the `CE-108255-1` error when you close the game. Made by [Eizovoid](https://github.com/Eizovoid/gta-vi-ps5-patches).
 
+- **Remote Play vibration fix**: brings back controller vibration over Remote Play (chiaki-ng, PS5Upload...). Made by [brianbri6](https://github.com/brianbri6) and [VibePorter](https://github.com/VibePorter).
+
 - **First person**: press **R3** + **D-pad Right** to switch between first and third person. FOV can be change using the Unlock hidden settings patch.
 
 - **Skip intro logos**: the Rockstar logo movie is skipped, so the game goes straight to loading.
@@ -154,6 +156,7 @@ You need a PS5 with **[PS Patch System](https://github.com/illusionyy/ps-patch-s
 > Mandy replaces Lucia=0
 > Vicky replaces Lucia=0
 > Close game fix=0
+> Remote Play vibration fix=0
 > Uncensored=0
 > PS5 preset on PS5 Pro with PSSR=0
 > PS5 preset on PS5 Pro with TAA=0
@@ -184,6 +187,7 @@ Install and update the payload from **[PS5 Payload Manager](https://github.com/i
 
 - **[PS Patch System](https://github.com/illusionyy/ps-patch-system)** by illusionyy: the patch loader
 - **[Eizovoid](https://github.com/Eizovoid/gta-vi-ps5-patches)**: the Close game fix
+- **[brianbri6](https://github.com/brianbri6)** & **[VibePorter](https://github.com/VibePorter)**: the Remote Play vibration fix
 - **[idarius](https://github.com/idarius)** & **[TaPiOn-](https://github.com/TaPiOn-)**: findings behind the Weather fix
 - **Criminal**: the 60 FPS patch, Unlock FPS, the frame-time fix and the PS5 Pro presets
 - **[HSgod](https://github.com/HSgod/ps5-fpsunlocker-gta6)**: research on the 30 FPS cap and the render resolution, and the 120 Hz route
