@@ -68,7 +68,7 @@ static const struct pline gDM[] = {
 };
 /* Offline Store notice (payload only, own block; asm/store_notice.asm). Offline the pause menu's Store page cannot load:
    it shows empty tiles for 10 s, then the game's "No Network Connection (Error: 0x50150001)" box. Here that box comes at
-   once and shows the text of /data/vi-patch/store.txt (written to 0xE803200 by store_tick) under the title "Store" with
+   once and shows the text of /data/vi-patch/store.txt (written to 0xE803200 by store_text_write) under the title "Store" with
    one Back button; the game's own flow still closes the box and the page. Lines: the three caves and the button row (own
    block), the Store dot (pause menu field +0x85 = "Store not visited yet", profile setting 0x4B2 == 0, 0x51C7A09 jne ->
    jmp: always "visited"), then the three call sites (rel32 only): Store selection 0x8C21397 (pass-through, notes the

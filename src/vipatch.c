@@ -792,9 +792,10 @@ static void dm_tick(void) {
     if (!r) { if (v) notify("Dismemberment %u%%", v); else notify("Dismemberment off (game default)"); }
 }
 /* ---- Offline Store notice (gSN, asm/store_notice.asm): the text of the game's network box after a Store selection.
-   /data/vi-patch/store.txt, UTF-8, one line per line (made with the default below when missing). store_tick writes it to
-   ST_TEXT as one string with the game's line break "~n~" before the group goes in, and again whenever the file
-   changes. At most ST_LINES lines of ST_LINE bytes, which always fit ST_TMAX (8 x 120 + 7 "~n~" = 981 B); longer
+   /data/vi-patch/store.txt, UTF-8, one line per line (made with the default below when missing). store_text_write puts it
+   in ST_TEXT as one string with the game's line break "~n~": from own_tick before the group goes in (or when it is
+   already in), and from store_tick whenever the file changes. A file with only blank lines is "no text": at game start
+   the notice is skipped, later the previous text stays. At most ST_LINES lines of ST_LINE bytes, which always fit ST_TMAX (8 x 120 + 7 "~n~" = 981 B); longer
    lines are cut and lines past the limit dropped, both logged. The title is the game's own "Store" label. */
 #define ST_FILE  DIR_ "/store.txt"
 #define ST_COUNT 0xE8031C8u
