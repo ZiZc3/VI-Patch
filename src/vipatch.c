@@ -2370,7 +2370,9 @@ static void ri_icon(void) {
         for (int r = 0; r < 128; r++) {               /* pixels BEFORE the texture is made: the render thread copies them */
             memcpy(row, src + r * 512, 512);
             if (bgra) for (int x = 0; x < 512; x += 4) { uint8_t t = row[x]; row[x] = row[x + 2]; row[x + 2] = t; }
-            if (kernel_proc_copyin(g_pid, row, (intptr_t)(d.data + (uint64_t)r * d.pitch), 512)) { lg("Radio icon: pixel write failed at row %d", r); return; }
+            /* phys_rw, not kernel_proc_copyin: when the last row crosses into a new page, copyin zeroed the heap header
+               right after the buffer and the game's allocator crashed later (console 2026-12-09) */
+            if (phys_rw(d.data + (uint64_t)r * d.pitch, row, 512, 1)) { lg("Radio icon: pixel write failed at row %d", r); return; }
         }
         lg("Radio icon: our 128x128 picture in image %llx (data %llx pitch %llu%s)", (unsigned long long)img,
            (unsigned long long)d.data, (unsigned long long)d.pitch, bgra ? ", BGRA" : "");
@@ -2499,7 +2501,7 @@ static void ip_folder_changed(void) {
     const uint8_t *px = fic_pixels(g_fold);
     memcpy(buf, px, sizeof buf);
     if (bgra) for (size_t i = 0; i < sizeof buf; i += 4) { uint8_t t = buf[i]; buf[i] = buf[i + 2]; buf[i + 2] = t; }
-    int r = kernel_proc_copyin(g_pid, buf, (intptr_t)mem, sizeof buf);
+    int r = phys_rw(mem, buf, sizeof buf, 1);    /* not kernel_proc_copyin (see the pixel writes in ri_icon) */
     if (!r) g_ip_px = g_fold;
     lg("Radio folders: folder %d picture written into the shown icon (%llx) rc %d", g_fold, (unsigned long long)mem, r);
 }
