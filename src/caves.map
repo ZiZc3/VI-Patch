@@ -60,7 +60,7 @@ text   | 0x8F6A000 | 0x8F6B000   | rawaim                 | ext      | soldsawn;
 text   | 0x8F6A800 | 0x8F6C000   | vice-mod-menu-ps5      | ext      | 0x1800 B
 text   | 0x8F69300 | 0x8F6A7B0   | CheatRunner            | ext      | per ViceTuner's README
 text   | 0x8F692DC | 0x8F6C000   | GTA VI TR              | ext      | Turkish language payload (issue #133): needs the whole area zero, blob at 0x8F69300
-text   | 0x8F6A940 | 0x8F6AB60   | gta6-blinker           | ext      | haki6661/gta6-blinker (not released yet): 537 B block (payload build; 533 B in its XML build), 544 B reserved. Call site outside these areas: rel32 of the lock-function call at 0x6C7C1FB. See the PR note on #178, which proposes the same bytes
+text   | 0x8F6A940 | 0x8F6AB60   | gta6-blinker           | ext      | haki6661/gta6-blinker: 537 B block (payload build; 533 B in its XML build), 544 B reserved. Call site outside these areas: rel32 of the lock-function call at 0x6C7C1FB. See the PR note on #178, which proposes the same bytes
 text   | 0x8F6AFE0 | 0x8F6B000   | gta6-blinker           | ext      | its 10 B chain cave (call block / jmp lock fn), in the gap between Custom radio and Freecam
 #
 bss    | 0xE7C5500 | 0xE7C5518   | Own block loader       |          | {u64 mmap, u32 req, u32 prot, u64 result}
