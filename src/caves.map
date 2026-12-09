@@ -56,7 +56,8 @@ text   | 0x8F6ABC0 | 0x8F6BFF8   | ViceTuner frame gen    | ext      | HSgod v1.
 text   | 0x8F6A800 | 0x8F6C000   | ViceTuner              | ext      | HSgod's README: all its code caves are above 0x8F6A800 (it asks to turn VI-Patch off)
 text   | 0x8F69500 | 0x8F6956F   | ViceTuner 120 Hz       | ext      | HSgod force120hz (measured): 111 B, chosen at game start in 0x8F68000..0x8F6A000
 text   | 0x8F6A600 | 0x8F6BD31   | LPZ Framegen           | ext      | github.com/Lilpez/LPZ-Framegen
-text   | 0x8F6A000 | 0x8F6B000   | rawaim                 | ext      | soldsawn; claims 4 KiB, uses 0x8F6A000 / 0x8F6A200
+text   | 0x8F6B400 | 0x8F6B4B8   | rawaim                 | ext      | soldsawn v1.2.2+ (its HANDOFF.md): camera cave, 184 B (before 1.2.2: 0x8F6A000 / 0x8F6A200)
+text   | 0x8F6B500 | 0x8F6B577   | rawaim                 | ext      | soldsawn v1.2.2+: gyro pad cave, 119 B (its state is at bss 0xE7C2100, outside these areas)
 text   | 0x8F6A800 | 0x8F6C000   | vice-mod-menu-ps5      | ext      | 0x1800 B
 text   | 0x8F69300 | 0x8F6A7B0   | CheatRunner            | ext      | per ViceTuner's README
 text   | 0x8F692DC | 0x8F6C000   | GTA VI TR              | ext      | Turkish language payload (issue #133): needs the whole area zero, blob at 0x8F69300
