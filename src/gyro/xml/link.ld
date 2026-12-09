@@ -12,11 +12,11 @@ ENTRY(gyro_entry)
 SECTIONS {
   . = 0x8F6A600;
   .text : { stub.o(.text) *(.text) }
-  ASSERT(. <= 0x8F6A940, "gyro XML text too big (caves.map: 0x8F6A940 = free)")
-  /* 0x8F6AC00.. = Mandy/Vicky 1.1 swapstream cave (PR #113): the rest of the gyro goes to the 2nd free area */
-  . = 0x8F6BC00;
+  ASSERT(. <= 0x8F6A940, "gyro XML text too big (caves.map: 0x8F6A940 = gyro XML text2)")
+  /* right after .text, below Dismemberment (0x8F6AB60): kept out of ViceTuner v1.32 frame gen (0x8F6ABC0..), issue #178 */
+  . = 0x8F6A940;
   .text2 : { *(.text2) }
-  ASSERT(. <= 0x8F6BDD0, "gyro XML text2 too big (caves.map: 0x8F6BE00 = 120 Hz)")
+  ASSERT(. <= 0x8F6AB60, "gyro XML text2 too big (caves.map: 0x8F6AB60 = Dismemberment)")
   /* game code pages are execute-only: every constant goes to free bss (written at install) */
   . = 0xE7C6C00;
   .rodata : { *(.rodata*) *(.data*) *(.bss*) *(COMMON) }
