@@ -2637,11 +2637,31 @@ static int g_cf_ready, g_cf_n_last, g_cf_err, g_cf_tries, g_cf_miss; static int6
 static int32_t g_cf_host; static uint64_t g_cf_hobj; static int g_cf_loaded;   /* own presets: host modifier, preset on it */
 static int cf_prd(void *c, uint64_t va, void *b, size_t n) { (void)c; return phys_rw(va, b, n, 0); }
 static int cf_pwr(void *c, uint64_t va, const void *b, size_t n) { (void)c; return phys_rw(va, (void *)b, n, 1); }
+/* Issue #206: in cutscenes the game turns the override slot on at 1.0 without touching the index (0x4D906F2) and off
+   again (0x4D903E0 / 0x4D90440) at scene changes: our preset flashed at full strength, then went missing, until the
+   next cf_tick (console, 2026-12-09: 2-5 frames each). gCFS (asm/cf_apply_own.asm) makes the game's own per-frame slot
+   check apply CF_OWN_IDX at CF_OWN_STR while the slot is off or holds our index, so the game cannot change our preset
+   between two ticks. Own block only: without it the filter works as before. */
+#define CF_OWN_IDX 0xE8011F0u   /* i32: our preset's index while we apply it, else -1 */
+#define CF_OWN_STR 0xE8011F4u   /* f32 */
+static int g_cf_hook; static int32_t g_cf_oidx; static float g_cf_ostr;   /* hook: 0 not yet, 1 in, -1 not as expected */
+static void cf_own_sync(int32_t idx, float s) {
+    if (!g_own || g_cf_hook < 0) return;
+    if (!g_cf_hook || idx != g_cf_oidx || s != g_cf_ostr) {             /* strength first, then the index */
+        if (phys_rw(g_base + CF_OWN_STR, &s, 4, 1) || phys_rw(g_base + CF_OWN_IDX, &idx, 4, 1)) return;
+        g_cf_oidx = idx; g_cf_ostr = s;
+    }
+    if (g_cf_hook) return;
+    int st = lines_state(gCFS, 2);                                     /* S_DONE: left in by an earlier payload run */
+    g_cf_hook = st == S_DONE || (st == S_ORIG && !lines_write(gCFS, 2, 1)) ? 1 : -1;
+    lg("Color filter: apply hook %s", g_cf_hook > 0 ? "in" : "FAILED (bytes not as expected): slot only, as before");
+}
 static void cf_reset(void) {
     g_cf = (struct cf_state){ CF_OFF, -1, -1 }; memset(&g_cfu, 0, sizeof g_cfu);
     g_cf_ready = 0; g_cf_n_last = -1; g_cf_err = 0; g_cf_try = 0;
     g_cf_tries = 0; g_cf_miss = 0; g_cf_note_at = 0;
     g_cf_host = -1; g_cf_hobj = 0; g_cf_loaded = -1;
+    g_cf_hook = 0; g_cf_oidx = -1; g_cf_ostr = 0.0f;
 }
 /* game and own presets: own ones need the host modifier (colorfilter.h) and the own memory block for its params */
 static int cf_resolve_all(const struct cf_mem *m) {
@@ -2667,7 +2687,7 @@ static void cf_tick(void) {
     struct cf_mem m = { cf_prd, cf_pwr, NULL, g_base };
     int rows = row_here(CFROW_TITLE_0, joaat_l("vip_color_filter")) && row_here(CFROW_TITLE_1, joaat_l("vip_filter_strength"));
     g_cf_miss = rows ? 0 : g_cf_miss + 1;
-    if (g_cf_miss >= 3) { cf_step(&m, &g_cf, -1, 0.0f); return; }
+    if (g_cf_miss >= 3) { cf_step(&m, &g_cf, -1, 0.0f); if (g_cf_hook > 0) cf_own_sync(-1, 0.0f); return; }
     if (!rows) return;                       /* a missed read: keep the filter as it is */
     int64_t t = now_ms();
     if (t >= g_cf_try) {                     /* once a second: modifier table stable for 1 s, then the presets */
@@ -2721,7 +2741,9 @@ static void cf_tick(void) {
         if (cf_host_set(&m, g_cf_hobj, CF_PRESETS[p].vars, CF_PRESETS[p].nvars)) { lg("Color filter: host not writable"); return; }
         g_cf_loaded = (int)p;
     }
-    int ev = cf_step(&m, &g_cf, p ? g_cf_idx[p] : -1, (float)cf_strength(CF_PRESETS, CF_N, p, s) / 10.0f);
+    float want_s = (float)cf_strength(CF_PRESETS, CF_N, p, s) / 10.0f;
+    int ev = cf_step(&m, &g_cf, p ? g_cf_idx[p] : -1, want_s);
+    cf_own_sync(g_cf.mode == CF_APPLYING ? g_cf.idx : -1, want_s);
     if (ev == CF_EV_YIELD) lg("Color filter: the game uses the slot (modifier %d), stepping aside", g_cf.game_idx);
     else if (ev == CF_EV_RESUME) lg("Color filter: slot free again, filter back on");
     else if (ev == CF_EV_ERR) { if (!g_cf_err) lg("Color filter: override slot not readable / writable"); g_cf_err = 1; }
