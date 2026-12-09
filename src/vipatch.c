@@ -170,6 +170,7 @@ static void load_config(int n) {
                        "# Radio: music in /data/vi-patch/radio or USB:/radio plays on the Custom station of the radio wheel.\n"
                        "# Color filter: Color Filter and Filter Strength rows in the VI-PATCH tab (colorfilter.txt).\n"
                        "# No criminal profile: crimes no longer lower your criminal profile; it always shows Professional.\n"
+                       "# Weapons anywhere: draw, aim and fire anywhere, also in the house area and inside buildings; you can shoot any NPC.\n"
                        "# Explosion dismemberment: every explosion near a person blows arms, legs and heads off (also dead bodies).\n\n");
             for (int i = 0; i < n; i++) fprintf(f, "%s=%d\n", GROUPS[i].name, GROUPS[i].def);
             fclose(f);

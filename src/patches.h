@@ -52,6 +52,30 @@ static const struct pline gNCP[] = {
   {0x1642672, 6, "0f8615010000", "e91601000090"},
   {0x6cb1aba, 7, "48638048010000", "31c00f1f440000"},   /* GET level native: level (Psychopathic stage 1-3, shown instead of the score tier) reads 0 */
 };
+/* Weapons anywhere (WEAPONS.md, found with vi_probe 2026-12-08/09, console-tested with vi-patch-nofire-1): draw, aim and fire
+   in the house area and inside buildings. Player-only caves in the own block answer for her alone (rdi / ped == PED_PTR).
+   1 weapon permission 0x1EBE520 -> yes (wheel + draw)
+   2 gun probe 'defensive' flag +0x15F0 (house no-fire volume) 0x2C5001E jne -> nop
+   3 'may A attack B' 0x2C48330 -> yes when A is the player (cave 0xE81F800, asm/atkplayer.asm)
+   4 lock-on 'protected target' flag +0x15F2 0x2C55CA7 -> nop
+   5 weapon-type filter 0x1ECD710 -> allowed for the player (cave 0xE81F840, asm/weapallowed.asm): no holster at the
+     building door, drawing works inside
+   6 'weapon not ready' flag +0x15F3 0x2C55F13 -> nop
+   7 shot-blocked check 0xA37A40 -> no for the player (cave 0xE81F8A0, asm/shotgate.asm)
+   8 per-frame 'player firing disabled' bit (component +0x1078 +0xCB1 bit 3) 0x2869A97 jne -> nop: the trigger works inside */
+static const struct pline gWA[] = {
+  {0x1ebe520, 6, "554889e54157", "b001c30f1f00"},
+  {0x2c5001e, 6, "0f8559510000", "660f1f440000"},
+  {0xe81f800, 33, "000000000000000000000000000000000000000000000000000000000000000000", "483b3da9c44bff750df0ff05f0000000b801000000c3554889e54157e9158b42f4"},
+  {0x2c48330, 6, "554889e54157", "e9cb74bd0b90"},
+  {0x2c55ca7, 7, "c680f215000001", "0f1f8000000000"},
+  {0xe81f840, 73, "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000", "575650488b0566c44bff4885c0742c8bb89c000000e8269085f14885c0741c488b8050100000483b442410750e4883c418f0ff058c000000b001c3585e5f8b8e90000000e98dde6af3"},
+  {0x1ecd710, 6, "8b8e90000000", "e92b21950c90"},
+  {0x2c55f13, 7, "c680f315000001", "0f1f8000000000"},
+  {0xe81f8a0, 34, "00000000000000000000000000000000000000000000000000000000000000000000", "488b4708483b0505c44bff750af0ff055400000031c0c3554889e54157e9848121f2"},
+  {0xa37a40, 6, "554889e54157", "e95b7ede0d90"},
+  {0x2869a97, 6, "0f85ab0b0000", "660f1f440000"},
+};
 /* Explosion dismemberment (BLOOD-RAGDOLL.md / runs/explode, console-tested 2026-12-06): the explosion limb chain roll in
    0x5D7A5B0 (only called from the DISMEMBERMENT_DEFAULT explosion path 0x50F35C0) always succeeds when the game chance > 0:
    jae -> jmp, so hand -> forearm -> upper arm -> head and the leg chain all go. Bleeding / falls never reach this path. */
@@ -484,6 +508,7 @@ static const struct pgroup GROUPS[] = {
   {"No Dark Edges", 0, 5, gD},
   {"Gore dead bodies", 0, 1, gGD},
   {"No criminal profile", 0, 4, gNCP},
+  {"Weapons anywhere", 0, sizeof gWA / sizeof gWA[0], gWA},
   {"Explosion dismemberment", 0, 1, gEXD},
   {"Unlock hidden settings", 1, sizeof g_names / sizeof g_names[0], g_names},
   {"Ultrawide 21:9", 0, 3, gW21},

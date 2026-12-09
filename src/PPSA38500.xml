@@ -293,6 +293,15 @@
       <Line Type="bytes" Address="0x070b1aba" Value="31c00f1f440000" />
     </PatchList>
   </Metadata>
+  <Metadata Title="Grand Theft Auto VI" Name="Weapons anywhere" Note="Draw, aim and fire in the house area and with the trigger inside buildings. XML part only: shooting protected NPCs, keeping the gun at building doors and drawing inside buildings need the VI-Patch payload." Author="ZiZc3" PatchVer="2.0" AppVer="01.002.001" AppElf="eboot.bin">
+    <PatchList>
+      <Line Type="bytes" Address="0x022be520" Value="b001c30f1f00" />
+      <Line Type="bytes" Address="0x0305001e" Value="660f1f440000" />
+      <Line Type="bytes" Address="0x03055ca7" Value="0f1f8000000000" />
+      <Line Type="bytes" Address="0x03055f13" Value="0f1f8000000000" />
+      <Line Type="bytes" Address="0x02c69a97" Value="660f1f440000" />
+    </PatchList>
+  </Metadata>
   <Metadata Title="Grand Theft Auto VI" Name="Explosion dismemberment" Note="Every explosion near a person blows arms, legs and heads off, on the living and on dead bodies. Works with Gore dead bodies." Author="ZiZc3" PatchVer="1.0" AppVer="01.002.001" AppElf="eboot.bin">
     <PatchList>
       <Line Type="bytes" Address="0x0617a657" Value="eb" />

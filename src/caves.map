@@ -97,3 +97,7 @@ own    | 0xE802800 | 0xE802C00   | Custom radio           |          | radiomult
 own    | 0xE802C00 | 0xE802C80   | Custom radio           |          | station bitmap RIBM (1024 sound ids get our music: folder stations, live label hop; ri.c v2)
 own    | 0xE802D00 | 0xE802F40   | Custom radio           |          | iconpick v2 (runs/iconhold): code 0x73 B, data +0x80, 16 entries {grc, img, uitex} at +0xC0
 own    | 0xE803000 | 0xE803040   | Dismemberment          |          | gDM cave asm/gore_dm_own.asm 54 B + DM_CH float at 0xE803038 (dm_tick)
+own    | 0xE81F800 | 0xE81F821   | Weapons anywhere       |          | 'may A attack B' 0x2C48330 -> yes for the player (asm/atkplayer.asm)
+own    | 0xE81F840 | 0xE81F889   | Weapons anywhere       |          | weapon-type filter 0x1ECD710 -> allowed for the player (asm/weapallowed.asm)
+own    | 0xE81F8A0 | 0xE81F8C2   | Weapons anywhere       |          | shot-blocked check 0xA37A40 -> no for the player (asm/shotgate.asm)
+own    | 0xE81F900 | 0xE81F90C   | Weapons anywhere       |          | three u32 counters written by the caves above
