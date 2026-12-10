@@ -48,7 +48,7 @@
 #include "patches.h"
 #endif
 
-#define VERSION   "1.9.5"
+#define VERSION   "1.9.16"
 #define DIR_      "/data/vi-patch"
 #define TITLE     "PPSA38500"
 #define LOCK_PORT 47991
@@ -170,7 +170,9 @@ static void load_config(int n) {
                        "# Radio: music in /data/vi-patch/radio or USB:/radio plays on the Custom station of the radio wheel.\n"
                        "# Color filter: Color Filter and Filter Strength rows in the VI-PATCH tab (colorfilter.txt).\n"
                        "# No criminal profile: crimes no longer lower your criminal profile; it always shows Professional.\n"
-                       "# Explosion dismemberment: every explosion near a person blows arms, legs and heads off (also dead bodies).\n\n");
+                       "# Explosion dismemberment: every explosion near a person blows arms, legs and heads off (also dead bodies).\n"
+                       "# Breast settings: the five Breast rows (Cosmetic Volume, Spacing, Height, Volume, Lift) in the VI-PATCH tab > Body. Needs Unlock hidden settings.\n"
+                       "# Mandy outfits & hair: the Mandy Outfit and Mandy Hair Style rows in the VI-PATCH tab > Mandy (the ready outfits of the Leonida loader). Needs Unlock hidden settings.\n\n");
             for (int i = 0; i < n; i++) fprintf(f, "%s=%d\n", GROUPS[i].name, GROUPS[i].def);
             fclose(f);
         }
@@ -788,6 +790,118 @@ static void dm_tick(void) {
     int r = dm_apply(v);
     lg("Dismemberment row: %u%%%s", v, r ? " (FAILED: bytes not as expected)" : "");
     if (!r) { if (v) notify("Dismemberment %u%%", v); else notify("Dismemberment off (game default)"); }
+}
+/* ---- VI-PATCH > Body > "Breast Cosmetic Volume / Spacing / Height / Volume / Lift" and VI-PATCH > Mandy > "Mandy Hair Style" (0..96, female hair list) / "Mandy Outfit" (0..9, ready outfits of the current ped) (own uint rows 0..32; vipatch.txt "Breast settings"
+   = 1, breast/breast.c). The body shape of LeonidaMenu (wardrobe categories 0x1f4b44fb, 0xe6ddd8d7, 0xe740422f, 0xe52a2d00, 0x7bea1930).
+   Row 0 = not touched (game default); n = the n-th item of that category (sorted like LeonidaMenu). The change itself is made INSIDE
+   the game by the engine in the own block (RVA 0xE804000, hooked into the GET_ENTITY_COORDS handler lock call: script thread, once
+   per frame): this payload only reads the rows, keeps them in /data/vi-patch/bodyrows.txt ("a b c d e", no file = all 0), puts the
+   saved values back at first sight and puts the engine in. The engine reports how many items each category has (BS_N); the row
+   maximum follows. With "Breast settings=0" the rows are not there at all and this does nothing. */
+#define BR_FILE  DIR_ "/bodyrows.txt"
+#define BR_N     7                           /* 0-4 breast, 5 Mandy Hair Style, 6 Mandy Outfit */
+#define BS_ST    0xE806000u                  /* engine state block (breast.c BS_t) */
+#define BS_MAGIC 0x42535631u
+#define BS_N     (BS_ST + 0x24)              /* u32 n[6] (items per category; hair = n[5]), then nout (ready outfits of the ped) at +0x18 */
+#define BS_STATUS (BS_ST + 0x34c)            /* u32 status: 1 scanned, 2 pool not ready, 3 applied, 4 failed, 5 outfit applied, 6 outfit failed, 7 outfit number too high, 8 outfit request failed */
+#define BS_FAIL  (BS_ST + 0x344)             /* u32 fail count */
+static const struct { uint32_t title, val; const char *key, *name; } BR[BR_N] = {
+    { OWNTOG_TITLE_23, OWNTOG_VAL_23, "vip_breast_cosmetic", "Breast Cosmetic Volume" },
+    { OWNTOG_TITLE_24, OWNTOG_VAL_24, "vip_breast_spacing",  "Breast Spacing" },
+    { OWNTOG_TITLE_25, OWNTOG_VAL_25, "vip_breast_height",   "Breast Height" },
+    { OWNTOG_TITLE_26, OWNTOG_VAL_26, "vip_breast_volume",   "Breast Volume" },
+    { OWNTOG_TITLE_27, OWNTOG_VAL_27, "vip_breast_lift",     "Breast Lift" },
+    { OWNTOG_TITLE_28, OWNTOG_VAL_28, "vip_mandy_hair",      "Mandy Hair Style" },
+    { OWNTOG_TITLE_29, OWNTOG_VAL_29, "vip_mandy_outfit",    "Mandy Outfit" },
+};
+static const uint32_t BR_MAX[BR_N] = { 32, 32, 32, 32, 32, 9, 9 };   /* row range until the engine has counted */
+static int g_br_last[BR_N] = { -1, -1, -1, -1, -1, -1, -1 };
+static int g_br_eng;                         /* 1 = engine written / hooked this game launch */
+static int g_br_stat = -1;
+static void br_saved(uint32_t v[BR_N]) {
+    FILE *m = fopen(BR_FILE, "r"); int a[BR_N] = { 0, 0, 0, 0, 0, 0, 0 };
+    if (m) { if (fscanf(m, "%d %d %d %d %d %d %d", &a[0], &a[1], &a[2], &a[3], &a[4], &a[5], &a[6]) < 1) memset(a, 0, sizeof a); fclose(m); }   /* an older file has 5 numbers: the rest stays 0 */
+    for (int i = 0; i < BR_N; i++) v[i] = a[i] < 0 || a[i] > (int)BR_MAX[i] ? 0u : (uint32_t)a[i];
+}
+static void br_save(const uint32_t v[BR_N]) {
+    FILE *m = fopen(BR_FILE, "w"); if (m) { fprintf(m, "%u %u %u %u %u %u %u\n", v[0], v[1], v[2], v[3], v[4], v[5], v[6]); fclose(m); }
+}
+static int br_engine(void) {
+    int n = (int)(sizeof gBSE / sizeof gBSE[0]);
+    int st = lines_state(gBSE, n);
+    if (st == S_DONE) return 0;
+    if (st != S_ORIG) return -1;
+    return lines_write(gBSE, n, 1);          /* code and state first, the hook (last line) last */
+}
+/* hair of Mandy's 9 ready outfits, learned by the engine after each outfit was applied (BS_t.mh, 9 x {style item, variant, colour item, variant}); kept in mandyhair.txt */
+#define MH_FILE DIR_ "/mandyhair.txt"
+#define BS_MH   (BS_ST + 0x8c8)
+static uint32_t g_mh_saved[36];
+static void mh_restore(void) {
+    FILE *f = fopen(MH_FILE, "r"); uint32_t v[36] = { 0 }; int got = 0;
+    if (f) { for (int k = 0; k < 9; k++) { unsigned a, b, c, d; if (fscanf(f, "%x %x %x %x", &a, &b, &c, &d) != 4) break; v[k*4] = a; v[k*4+1] = b; v[k*4+2] = c; v[k*4+3] = d; got++; } fclose(f); }
+    memcpy(g_mh_saved, v, sizeof v);
+    phys_rw(g_base + BS_MH, v, sizeof v, 1);
+    lg("Mandy hair: %d outfits known from mandyhair.txt", got);
+}
+static void mh_poll(void) {
+    uint32_t v[36];
+    if (phys_rw(g_base + BS_MH, v, sizeof v, 0) || !memcmp(v, g_mh_saved, sizeof v)) return;
+    for (int k = 0; k < 9; k++) if (memcmp(&v[k*4], &g_mh_saved[k*4], 16))
+        lg("Mandy hair learned: outfit %d style %08x/%08x colour %08x/%08x", k + 1, v[k*4], v[k*4+1], v[k*4+2], v[k*4+3]);
+    memcpy(g_mh_saved, v, sizeof v);
+    FILE *f = fopen(MH_FILE, "w"); if (f) { for (int k = 0; k < 9; k++) fprintf(f, "%08x %08x %08x %08x\n", v[k*4], v[k*4+1], v[k*4+2], v[k*4+3]); fclose(f); }
+}
+static uint32_t g_br_sv[BR_N];                /* values of bodyrows.txt (rows of a group that is off keep theirs) */
+static void bs_tick(void) {
+    int pr[BR_N], anyp = 0;                    /* which rows exist this launch (Breast settings / Mandy outfits & hair) */
+    for (int i = 0; i < BR_N; i++) { pr[i] = g_game && g_own && row_here(BR[i].title, joaat_l(BR[i].key)); anyp |= pr[i]; }
+    if (!anyp) { if (!g_game) { for (int i = 0; i < BR_N; i++) g_br_last[i] = -1; g_br_eng = 0; g_br_stat = -1; } return; }
+    uint32_t v[BR_N] = { 0 };
+    if (g_br_last[0] < 0) {                                    /* first sight this launch: the saved values into the rows that exist */
+        br_saved(g_br_sv); int any = 0;
+        for (int i = 0; i < BR_N; i++) {
+            v[i] = pr[i] && i < 5 ? g_br_sv[i] : 0;      /* hair / outfit rows start at 0 every launch (an outfit kept from the last launch fought the game's own clothes change) */
+            if (pr[i] && phys_rw(g_base + BR[i].val, &v[i], 4, 1)) return;
+            g_br_last[i] = (int)v[i]; any |= v[i] != 0;
+        }
+        lg("Breast / Mandy rows: restored %u %u %u %u %u hair %u outfit %u (rows here: %d%d%d%d%d %d%d)", v[0], v[1], v[2], v[3], v[4], v[5], v[6], pr[0], pr[1], pr[2], pr[3], pr[4], pr[5], pr[6]);
+        mh_restore();
+        if (any) { int r = br_engine(); g_br_eng = !r; lg("Breast engine: %s", r ? "FAILED (bytes not as expected / own block)" : "in place"); }
+        return;
+    }
+    mh_poll();
+    uint32_t n[BR_N] = { 0 }, magic = 0; int ch = -1, any = 0;
+    for (int i = 0; i < BR_N; i++) if (pr[i] && phys_rw(g_base + BR[i].val, &v[i], 4, 0)) return;
+    if (g_br_eng && !phys_rw(g_base + BS_ST, &magic, 4, 0) && magic == BS_MAGIC) { uint32_t e[7] = { 0 }; if (!phys_rw(g_base + BS_N, e, sizeof e, 0)) for (int i = 0; i < 7; i++) n[i] = e[i]; }   /* n[0..4] breast, n[5] hair, n[6] = ready outfits */
+    for (int i = 0; i < BR_N; i++) {
+        if (!pr[i]) continue;
+        uint32_t max = n[i] ? n[i] : BR_MAX[i], rm = 0;
+        if (v[i] > max) { v[i] = max; phys_rw(g_base + BR[i].val, &v[i], 4, 1); }
+        if (n[i] && !phys_rw(g_base + BR[i].title - 0x10 + 0x2c, &rm, 4, 0) && rm != n[i]) phys_rw(g_base + BR[i].title - 0x10 + 0x2c, &n[i], 4, 1);   /* slider range = items found */
+        if ((int)v[i] != g_br_last[i]) { g_br_last[i] = (int)v[i]; ch = i; }
+        any |= v[i] != 0;
+    }
+    if (g_br_eng) {                                            /* engine news into the log (once per change) */
+        static uint32_t last_nout = 0xffffffffu; uint32_t d[4] = { 0 };
+        if (n[6] != last_nout && !phys_rw(g_base + BS_ST + 0x3b8, d, 16, 0)) { last_nout = n[6]; lg("outfits: the player's ped (PLAYER_PED_ID entity) key %08x model %08x has %u ready outfits%s", d[0], d[2], n[6], d[3] ? " (picked the entry with 9)" : ""); }
+        uint32_t stt = 0, fl = 0;
+        if (!phys_rw(g_base + BS_STATUS, &stt, 4, 0) && (int)stt != g_br_stat) {
+            g_br_stat = (int)stt; phys_rw(g_base + BS_FAIL, &fl, 4, 0);
+            lg("Breast engine: status %u (1 scanned, 2 wardrobe pool not ready, 3 applied, 4 failed, 5 outfit applied, 6 outfit failed, 7 outfit number too high, 8 outfit request failed, 9 hair of that outfit not learned yet, 10 hair learned) fails %u items %u/%u/%u/%u/%u hair %u outfits %u", stt, fl, n[0], n[1], n[2], n[3], n[4], n[5], n[6]);
+        }
+    }
+    if (ch < 0) return;
+    for (int i = 0; i < BR_N; i++) if (pr[i]) g_br_sv[i] = v[i];
+    br_save(g_br_sv);
+    int r = 0;
+    if (any && !g_br_eng) { r = br_engine(); g_br_eng = !r; }
+    lg("Row %s: %u%s", BR[ch].name, v[ch], r ? " (engine FAILED: bytes not as expected)" : "");
+    if (ch == 6) {                                              /* what the engine used for the list */
+        uint32_t d[4] = { 0 };
+        if (g_br_eng && !phys_rw(g_base + BS_ST + 0x3b8, d, 16, 0)) lg("outfits: engine used key %08x model %08x count %u%s", d[0], d[2], d[1], d[3] ? " (picked the entry with 9 outfits: the key found another list)" : "");
+    }
+    if (!r) { if (v[ch]) notify("%s %u", BR[ch].name, v[ch]); else notify("%s: game default", BR[ch].name); }
 }
 /* No Motion Blur: gMB only stops the settings loader, which ran at boot, so the two strength floats it wrote
    (3rd person, first person) are zeroed here while the patch is on and given back when it goes off. */
@@ -2766,6 +2880,7 @@ static void fov_tick(void) {
     int t, p;
     fpfov_tick();                            /* VI-PATCH > Camera > First Person FOV row -> g_fp_pct (100 = Off) */
     dm_tick();                               /* VI-PATCH > Gore > Dismemberment row (1.9.4) */
+    bs_tick();                               /* VI-PATCH > Body > Breast rows (1.9.6) */
     radvol_tick();                           /* VI-PATCH > Experimental > Radio Volume row -> player "vol N" */
     fov_read(&t, &p);
     if (g_game) rows_tick();
@@ -2842,20 +2957,36 @@ static uint64_t patch_game(pid_t pid, int n) {
     /* wait until the code is loaded: every group either original or already patched (max 60 s) */
     for (int t = 0; t < 3000; t++) {
         int ready = 1;
-        for (int i = 0; i < n; i++) { if (!g_on[i] || (in_own(&GROUPS[i]) && !g_own)) continue; st[i] = group_state(base, &GROUPS[i]); if (st[i] == S_FAIL || st[i] == S_MIXED) ready = 0; }
+        for (int i = 0; i < n; i++) {
+            if (!g_on[i] || (in_own(&GROUPS[i]) && !g_own)) continue;
+            if (GROUPS[i].l == gBR || GROUPS[i].l == gMO) { st[i] = S_ORIG; continue; }   /* Breast settings: its jump lines expect the bytes of "Unlock hidden settings", checked after that is applied */
+            st[i] = group_state(base, &GROUPS[i]); if (st[i] == S_FAIL || st[i] == S_MIXED) ready = 0;
+        }
         if (ready) break;
         usleep(20000);
     }
     for (int i = 0; i < n; i++) {
         const struct pgroup *g = &GROUPS[i];
+        struct pgroup both;
         if (!g_on[i]) continue;
+        if (g->l == gBR || g->l == gMO) {   /* Breast settings and Mandy outfits & hair share the row list: with both on, one group (gBM) brings all rows */
+            int ib = -1, im = -1; for (int j = 0; j < n; j++) { if (GROUPS[j].l == gBR) ib = j; if (GROUPS[j].l == gMO) im = j; }
+            if (ib >= 0 && im >= 0 && g_on[ib] && g_on[im]) {
+                if (g->l == gMO) { lg("%s: applied together with Breast settings", g->name); continue; }
+                both = *g; both.n = (int)(sizeof gBM / sizeof gBM[0]); both.l = gBM; g = &both;
+            }
+        }
         if (g->l == gV) {                 /* FOV and Ultrawide share the projection hook: Ultrawide wins */
             int uw = 0;
             for (int j = 0; j < n; j++) if (g_on[j] && (GROUPS[j].l == gW21 || GROUPS[j].l == gW32)) uw = 1;
             if (uw) { lg("%s: off (an Ultrawide patch is on; they can't be used together)", g->name); continue; }
         }
         if (in_own(g)) { lg("%s: later, once the game has started (own memory block)", g->name); later++; continue; }
-        if (g->l == g_names && base != 0x400000) { lg("%s: SKIPPED (eboot base is not 0x400000)", g->name); skipped++; continue; }
+        if (g->l == gBR || g->l == gMO || g->l == gBM) {                 /* needs "Unlock hidden settings" (its menu cave) in place first */
+            int ni = -1; for (int j = 0; j < n; j++) if (GROUPS[j].l == g_names) ni = j;
+            if (ni < 0 || !g_on[ni] || group_state(base, &GROUPS[ni]) != S_DONE) { lg("%s: SKIPPED (needs \"Unlock hidden settings\" on and applied)", g->name); skipped++; continue; }
+        }
+        if ((g->l == g_names || g->l == gBR || g->l == gMO || g->l == gBM) && base != 0x400000) { lg("%s: SKIPPED (eboot base is not 0x400000)", g->name); skipped++; continue; }
         if (st[i] == S_ORIG) st[i] = group_state(base, g);   /* re-check: an earlier patch may share these bytes */
         if (st[i] == S_DONE) { lg("%s: already in place", g->name); already++; continue; }
         if (st[i] != S_ORIG) { lg("%s: SKIPPED (bytes are not 01.002.001 originals, state %d)", g->name, st[i]); skipped++; continue; }

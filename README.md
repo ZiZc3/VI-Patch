@@ -95,6 +95,28 @@ VI-Patch is a set of patches for Grand Theft Auto VI. Use them with [PS Patch Sy
   <tr><td align="center"><a href="images/color-filter/bleach.jpg"><img src="images/color-filter/bleach.jpg" width="260" alt="9 Bleach"></a><br>9 Bleach</td><td align="center"><a href="images/color-filter/cold-blue.jpg"><img src="images/color-filter/cold-blue.jpg" width="260" alt="10 Cold Blue"></a><br>10 Cold Blue</td><td align="center"><a href="images/color-filter/matrix.jpg"><img src="images/color-filter/matrix.jpg" width="260" alt="11 Matrix"></a><br>11 Matrix</td></tr>
   </table>
 
+- **Breast settings(payload only)**: added 5 sliders to adjust breasts,example settings.
+
+- <table>
+    <tr>
+      <td align="center">Breast Volume</td>
+      <td align="center">4</td>
+    </tr>
+    <tr>
+      <td align="center">Breast Spacing</td>
+      <td align="center">10</td>
+    </tr>
+    <tr>
+      <td align="center">Breast Height</td>
+      <td align="center">8</td>
+    </tr>
+    <tr>
+      <td align="center">Breast Volume</td>
+      <td align="center">7</td> </tr> 
+    <tr>
+      <td align="center">Breast Lift</td>
+      <td align="center">6</td> </tr></table>
+
 ---
 
 ## XML or Payload?
@@ -159,6 +181,8 @@ You need a PS5 with **[PS Patch System](https://github.com/illusionyy/ps-patch-s
 > PS5 preset on PS5 Pro with TAA=0
 > No Dark Edges=0
 > Unlock hidden settings=1
+> Breast settings=0
+> Mandy outfits & hair=0
 > Ultrawide 21:9=0
 > Ultrawide 32:9=0
 > FOV=1

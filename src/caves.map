@@ -38,14 +38,24 @@ text   | 0x8F6AB60 | 0x8F6AB9B   | Dismemberment 25%      | dism     | asm/gore_
 text   | 0x8F6AB60 | 0x8F6AB9B   | Dismemberment 50%      | dism     | asm/gore_dm_xml.asm (IMM 0.5), XML only
 text   | 0x8F6AB60 | 0x8F6AB9B   | Dismemberment 100%     | dism     | asm/gore_dm_xml.asm (IMM 1.0), XML only
 text   | 0x8F6ABA0 | 0x8F6ABBA   | No criminal profile    |          | asm/profile_lock.asm (site 0x5E29B10 crime + 6 B site 0x1642672 jbe->jmp, tier always 7, zero on the stack), XML + payload
-text   | 0x8F6AC00 | 0x8F6AD1E   | Mandy replaces Lucia   | charswap | asm/swapstream.asm
+text   | 0x8F6A940 | 0x8F6AB3C   | Mandy replaces Lucia   | charswap | asm/companion.asm (dress her while Jason is the player)
+text   | 0x8F6AC00 | 0x8F6AD27   | Mandy replaces Lucia   | charswap | asm/swapstream.asm
 text   | 0x8F6AC00 | 0x8F6AD1E   | Vicky replaces Lucia   | charswap | asm/swapstream.asm
 text   | 0x8F6AE00 | 0x8F6AE6D   | No clothing            |          |
 text   | 0x8F6AE70 | 0x8F6AFE0   | Custom radio           |          | radioinject/icon.ld icon hook, 312 B used. Stays here: in the own block the game closed on wheel scroll (it starts a game thread)
 text   | 0x8F6B000 | 0x8F6B3B1   | Freecam                |          | asm/freecam.asm
+text   | 0x8F6B400 | 0x8F6B4D7   | Mandy replaces Lucia   | charswap | asm/skinsave.asm (clothing keeps head, hair, hair colour and body skin), then asm/identity.asm (player_lucia id only)
+text   | 0x8F6B500 | 0x8F6B657   | Mandy replaces Lucia   | charswap | asm/loadclothes.asm (saved clothing slots on load)
+text   | 0x8F6B992 | 0x8F6BBCF   | Mandy replaces Lucia   | charswap | asm/wardrobe.asm (keeps her clothes when switching to Jason)
 text   | 0x8F6B700 | 0x8F6B744   | Custom radio           |          | radio/custom/offcave.asm (clone mode: tv.txt; written by radiocustom.elf)
 text   | 0x8F6B780 | 0x8F6B880   | Custom radio           |          | radio/custom/skipcave.asm (clone mode: tv.txt; written by radiocustom.elf)
-text   | 0x8F6B880 | 0x8F6B992   | Unlock hidden settings |          | names cave 2 / owntab
+text   | 0x8F6B880 | 0x8F6B992   | Unlock hidden settings | nm       | names cave 2 / owntab. Two spots of it (0x8F6B8B1 13 B, 0x8F6B95D 4 B) are rewritten by "Breast settings" after it (same tag nm: written one after the other, both on)
+text   | 0x8F6B8B1 | 0x8F6B8BE   | Breast settings        | nm       | jump into the chain code (stock: original prologue + jmp back)
+text   | 0x8F6B8B1 | 0x8F6B8BE | Mandy outfits & hair   | nm       | jump into the chain code (same lines as Breast settings: either one brings them)
+text   | 0x8F6B95D | 0x8F6B961   | Breast settings        | nm       | new ROWTAB displacement (stock: old ROWTAB)
+text   | 0x8F6B95D | 0x8F6B961 | Mandy outfits & hair   | nm       | new ROWTAB displacement (same as Breast settings)
+text   | 0x8F6B660 | 0x8F6B69E | Breast settings        | rows     | text lookup chain: searches text table 2, else the original prologue (asm chain.asm, 62 B)
+text   | 0x8F6B660 | 0x8F6B69E | Mandy outfits & hair   | rows     | same chain code (either group brings it)
 text   | 0x8F6BC00 | 0x8F6BDD0   | Gyro aim               |          | XML build (gyro/xml .text2, 458 B used)
 text   | 0x8F6BE00 | 0x8F6BEF0   | 120 Hz                 |          | hz120/hzopen.asm
 text   | 0x8F6BF00 | 0x8F6BF5A   | No Bloom               |          |
@@ -62,21 +72,29 @@ text   | 0x8F69300 | 0x8F6A7B0   | CheatRunner            | ext      | per ViceT
 text   | 0x8F692DC | 0x8F6C000   | GTA VI TR              | ext      | Turkish language payload (issue #133): needs the whole area zero, blob at 0x8F69300
 #
 bss    | 0xE7C5500 | 0xE7C5518   | Own block loader       |          | {u64 mmap, u32 req, u32 prot, u64 result}
+bss    | 0xE7C5520 | 0xE7C55F0 | Mandy outfits & hair   |          | state records of the 2 Mandy rows (Hair Style 0xE7C5520, Outfit 0xE7C5588; 2 x 104 B)
 bss    | 0xE7C5600 | 0xE7C56D0   | Unlock hidden settings |          | row blocks 21-22 (Gore Dead Bodies, Dismemberment; 1.9.4)
+bss    | 0xE7C56D0 | 0xE7C58D8   | Breast settings        |          | state records of the 5 Breast rows (0xE7C56D0, 5 x 104 B; 1.9.8)
+bss    | 0xE7C5900 | 0xE7C5A00 | Breast settings        | rows     | ROWTAB v2 (30 rows + 0, room for 32): the loader at 0x8F6B954 reads it instead of 0xE7C72C0; contents depend on which of the two groups is on
+bss    | 0xE7C5900 | 0xE7C5A00 | Mandy outfits & hair   | rows     | same ROWTAB
+bss    | 0xE7C5A00 | 0xE7C5B90 | Breast settings        |          | row records of the 5 Breast rows (5 x 80 B). NOT the data-segment gap 0x9EC9BD0: the game uses it (writing there blackened the world)
+bss    | 0xE7C5B90 | 0xE7C5C30 | Mandy outfits & hair   |          | row records of the 2 Mandy rows (2 x 80 B)
+bss    | 0xE7C5C30 | 0xE7C5FA0 | Breast settings        | rows     | text table 2 (848 B): titles / descriptions / section names of the Breast + Mandy rows, found by the lookup chain 0x8F6B992
+bss    | 0xE7C5C30 | 0xE7C5FA0 | Mandy outfits & hair   | rows     | same text table
 bss    | 0xE7C6000 | 0xE7C6B00   | Custom radio           |          | clone station (0x670) + asset copy (+0x700, up to 0x400)
 bss    | 0xE7C6B00 | 0xE7C6C10   | Gyro aim               |          | XML build state (gyro/xml) (no constants: its link.ld asserts an empty .rodata)
 bss    | 0xE7C6CC0 | 0xE7C6F60   | Custom radio           |          | song text, labels A/B, inject state, icon, counters
+bss    | 0xE7C7010 | 0xE7C7014   | Unlock hidden settings |          | text lookup hit counter (inc in the names cave 0x8F6B880 and its Body Shape chain 0x8F6B992)
 bss    | 0xE7C7020 | 0xE7C70F0   | Unlock hidden settings |          | row blocks 17-18 (No Camera Shake, Gyro Sensitivity Y)
 bss    | 0xE7C7180 | 0xE7C71C0   | Custom radio           |          | name capture result (ptr, hits, 0x30 copy)
 bss    | 0xE7C7200 | 0xE7C7210   | Unlock hidden settings |          |
 bss    | 0xE7C72C0 | 0xE7C7380   | Unlock hidden settings |          | ROWTAB (23 rows + 0)
 bss    | 0xE7C7380 | 0xE7C7450   | Unlock hidden settings |          | row blocks 19-20 (Gyro Invert X / Y)
 bss    | 0xE7C7500 | 0xE7C7BE8   | Unlock hidden settings |          | row records
-bss    | 0xE7C7D00 | 0xE7C7D5C   | Unlock hidden settings |          | own row values (OWNTOG_VAL_0..22)
+bss    | 0xE7C7D00 | 0xE7C7D78   | Unlock hidden settings |          | own row values (OWNTOG_VAL_0..29)
 bss    | 0xE7C7E00 | 0xE7C7E80   | Freecam                |          | state (struct fcst)
 bss    | 0xE7C7E80 | 0xE7C7EC0   | 120 Hz                 |          | hzopen state
-bss    | 0xE7C7EC0 | 0xE7C7ED8   | Mandy replaces Lucia   | charswap | swapstream state
-bss    | 0xE7C7EC0 | 0xE7C7ED8   | Vicky replaces Lucia   | charswap | swapstream state
+bss    | 0xE7C7EC0 | 0xE7C7EE8   | Mandy replaces Lucia   | charswap | swapstream state, companion ped, companion pass
 bss    | 0xE7C7F00 | 0xE7C7F08   | Weather fix            |          | Weather 3.3 key
 bss    | 0xE7C7F20 | 0xE7C7F30   | Unlock hidden settings |          | VI-PATCH requests (weather, time, season, cycle)
 bss    | 0xE7C7F80 | 0xE7C7F90   | FOV                    |          | percent third / first person
@@ -96,4 +114,6 @@ own    | 0xE802400 | 0xE802440   | Custom radio           |          | "no song 
 own    | 0xE802800 | 0xE802C00   | Custom radio           |          | radiomulti/cave ri.c v2 radio inject, 630 B used (1.9.1: 0x8F6B9A0)
 own    | 0xE802C00 | 0xE802C80   | Custom radio           |          | station bitmap RIBM (1024 sound ids get our music: folder stations, live label hop; ri.c v2)
 own    | 0xE802D00 | 0xE802F40   | Custom radio           |          | iconpick v2 (runs/iconhold): code 0x73 B, data +0x80, 16 entries {grc, img, uitex} at +0xC0
+own    | 0xE804000 | 0xE805800   | Body Shape engine      |          | breast/breast.c code 4665 B (entry at 0xE804000), hooked at 0x6B5D311 (GET_ENTITY_COORDS handler lock call)
+own    | 0xE806000 | 0xE806C00   | Body Shape engine      |          | state block BS_t (0x960 B; breast.c: items, ready outfit request, scan scratch)
 own    | 0xE803000 | 0xE803040   | Dismemberment          |          | gDM cave asm/gore_dm_own.asm 54 B + DM_CH float at 0xE803038 (dm_tick)
