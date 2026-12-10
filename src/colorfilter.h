@@ -44,11 +44,10 @@ static int cf_mods_count(const struct cf_mem *m) {
     return m->rd(m->ctx, m->base + CF_MODS_N, &n, 2) ? -1 : n;
 }
 
-/* name hash -> index in the modifier pointer array (binary search by name, then the pointer's position) */
-static int cf_find(const struct cf_mem *m, uint32_t hash, int32_t *idx) {
-    uint64_t dp = 0, mp = 0, mod = 0; uint16_t dn = 0, mn = 0; uint32_t h = 0;
-    if (m->rd(m->ctx, m->base + CF_DICT_PTR, &dp, 8) || m->rd(m->ctx, m->base + CF_DICT_N, &dn, 2) ||
-        m->rd(m->ctx, m->base + CF_MODS_PTR, &mp, 8) || m->rd(m->ctx, m->base + CF_MODS_N, &mn, 2) || !dp || !mp) return -1;
+/* name hash -> modifier object (binary search of the sorted dictionary); -1 = not readable or not there */
+static int cf_mod_ptr(const struct cf_mem *m, uint32_t hash, uint64_t *mod) {
+    uint64_t dp = 0; uint16_t dn = 0; uint32_t h = 0;
+    if (m->rd(m->ctx, m->base + CF_DICT_PTR, &dp, 8) || m->rd(m->ctx, m->base + CF_DICT_N, &dn, 2) || !dp) return -1;
     uint32_t lo = 0, hi = dn;
     while (lo < hi) {
         uint32_t mid = (lo + hi) / 2;
@@ -56,7 +55,15 @@ static int cf_find(const struct cf_mem *m, uint32_t hash, int32_t *idx) {
         if (h < hash) lo = mid + 1; else hi = mid;
     }
     if (lo >= dn || m->rd(m->ctx, dp + (uint64_t)lo * 16, &h, 4) || h != hash) return -1;
-    if (m->rd(m->ctx, dp + (uint64_t)lo * 16 + 8, &mod, 8) || !mod) return -1;
+    if (m->rd(m->ctx, dp + (uint64_t)lo * 16 + 8, mod, 8) || !*mod) return -1;
+    return 0;
+}
+
+/* name hash -> index in the modifier pointer array (binary search by name, then the pointer's position) */
+static int cf_find(const struct cf_mem *m, uint32_t hash, int32_t *idx) {
+    uint64_t mp = 0, mod = 0; uint16_t mn = 0;
+    if (cf_mod_ptr(m, hash, &mod) ||
+        m->rd(m->ctx, m->base + CF_MODS_PTR, &mp, 8) || m->rd(m->ctx, m->base + CF_MODS_N, &mn, 2) || !mp) return -1;
     for (uint32_t i = 0; i < mn; i += 256) {
         uint64_t buf[256]; uint32_t k = mn - i < 256 ? mn - i : 256;
         if (m->rd(m->ctx, mp + (uint64_t)i * 8, buf, k * 8)) return -1;

@@ -474,6 +474,7 @@ static const struct pgroup GROUPS[] = {
   {"Skip intro logos", 0, 2, g5},
   {"Weather fix", 1, 2, g6},
   {"Weather fix Classic", 0, 7, gW},
+  {"Rain fix", 1, 0, NULL},   /* payload only: data writes, rain_tick in vipatch.c */
   {"No clothing", 0, 7, g7},
   {"Mandy replaces Lucia", 0, 5, g8},
   {"Vicky replaces Lucia", 0, 5, gVk},
