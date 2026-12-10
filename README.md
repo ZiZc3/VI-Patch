@@ -36,6 +36,8 @@ VI-Patch is a set of patches for Grand Theft Auto VI. Use them with [PS Patch Sy
 
 - **Weather fix Classic**: the first Weather fix. Rain, storms, fog and all seasons come back, without following the story chapters. Use this **or** Weather fix, not both.
 
+- **Rain fix (payload only)**: on 01.002.001 the rain days of the seasons and the Shower weather show sun or a few clouds and no rain, even when the forecast or the weather menu says rain. The payload gives those weather types rain clouds, so rain falls at the strength the game sets for each of them (light showers to heavy rain). Works with or without the Weather fix; the game still decides when it rains.
+
 - **Uncensored Experimental Patch**: Australia/New Zealand version Restores the removed items and their stamina boost.
 
 - **Close game fix**: fixes the hang and the `CE-108255-1` error when you close the game. Made by [Eizovoid](https://github.com/Eizovoid/gta-vi-ps5-patches).
@@ -101,7 +103,7 @@ VI-Patch is a set of patches for Grand Theft Auto VI. Use them with [PS Patch Sy
 
 Most patches work with **both**. A few don't:
 
-- 📦 **Payload only:** Custom radio · Unlock hidden settings · Third person FOV · Color filter · 120 Hz switch
+- 📦 **Payload only:** Custom radio · Unlock hidden settings · Third person FOV · Color filter · 120 Hz switch · Rain fix
 - 📄 **XML only:** Unlock FPS
 
 > [!NOTE]
@@ -150,6 +152,7 @@ You need a PS5 with **[PS Patch System](https://github.com/illusionyy/ps-patch-s
 > Skip intro logos=0
 > Weather fix=1
 > Weather fix Classic=0
+> Rain fix=1
 > No clothing=0
 > Mandy replaces Lucia=0
 > Vicky replaces Lucia=0
