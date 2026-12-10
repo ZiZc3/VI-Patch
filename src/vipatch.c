@@ -2553,6 +2553,29 @@ static void ip_tick(void) {                 /* every 250 ms (ri_tick) */
            c[0], c[1], c[3], c[2], (unsigned long long)last, rc);
     }
 }
+/* Station +0x64C is a per-station float, 1.0 on every station. The car radio's station check (emitter vt[0x20],
+   0x1715B40) treats a station whose +0x64C is 0.0 as one to leave: while playing it, the radio picks the next station
+   in the list (E422C0 near 0xE4416B), so Custom (the last wheel entry) falls back to the first one a moment after
+   every pick. The game writes +0x64C only from an audio controller tied to one named station (start 0x3BB4FA0 writes
+   its value, stop 0x3BB4F50 writes 0.0, both through 0x3BB4EB0); the hidden station Custom reuses has one, and after
+   it stops the station stays at 0.0 for the rest of the game (console 2026-12-10, after rest cycles: Custom 0.0, the
+   other 140 stations 1.0; the wheel pick flipped back to station 13 in under a second, Custom stayed off air and the
+   player's live broadcast skipped through the songs). Custom is our station: keep it playable. */
+#define ST_PLAYABLE 0x64Cu
+static void ri_keep_playable(void) {
+    static const float one = 1.0f;
+    static int64_t logged;
+    static uint32_t repairs;
+    float v = 1.0f; uint64_t as = 0; uint32_t h = 0;
+    if (!g_ri_st || rc_rd(g_ri_st + ST_PLAYABLE, &v, 4) || v > 0.0f) return;   /* the car leaves a station only at 0.0 */
+    if (rc_rd(g_ri_st + 0x368, &as, 8) || !as || rc_rd(as + 8, &h, 4) || h != RI_HASH) return;   /* still Custom's station */
+    int r = rc_wr(g_ri_st + ST_PLAYABLE, &one, 4);
+    repairs++;
+    if (now_ms() - logged > 60000) {
+        logged = now_ms();
+        lg("Radio inject: Custom station +0x64C was %.3f (game's station controller): set to 1.0 rc %d, %u repairs so far", (double)v, r, repairs);
+    }
+}
 /* every 250 ms while the Custom radio is set up; 1 = inject test active (D3 is not used then) */
 static int ri_tick(void) {
     if (!g_ri) ri_install();
@@ -2568,6 +2591,7 @@ static int ri_tick(void) {
         g_ri_target = id; phys_rw(g_base + RI_ST + 0x18, &g_ri_target, 4, 1);
         lg("Radio inject: target = Custom (station %llx) sound id %u", (unsigned long long)g_ri_st, id);
     }
+    ri_keep_playable();
     {   static int64_t next;
         if (now_ms() >= next) {
             next = now_ms() + 60000;
