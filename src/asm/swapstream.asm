@@ -3,7 +3,7 @@
 ;        nasm -f bin -DVICKY -o swapstream_vicky.bin swapstream.asm
 ;        (bytes go to RVA CAVE; XML address = RVA + 0x400000)
 ;
-; Why: on a loaded save the game scripts dress the player in the saved look (Lucia's head, hair, body and clothes,
+; On a loaded save the game scripts dress the player in the saved look (Lucia's head, hair, body and clothes,
 ; one item set) 0.5..4 s after the swapped ped is created, over the replacement's own look. Cave 2 (0x8F69B80, run
 ; from native 0x6C7C270 about 45 times a second) dresses the ped in the replacement's default outfit (Mandy
 ; 0x8241E9C0 / Vicky 0xEFF6B078, which brings back her head and body sets too) only when (1) an item's set is one of
@@ -12,13 +12,22 @@
 ; 0x42DE0674 and was replaced; a manual save's look came with sets 0xEF6B60A4 / 0x77FF70B6, never matched (1), and
 ; Lucia stayed. After a saved look the outfit is also streamed out, so (2) fails and cave 2 never asks for it.
 ;
-; Fix, three jumps into this cave (each over whole instructions of cave 2):
-;   0x8F69BA9 on_enter  (mov r12,[0xDCDBCB0], 7 bytes): a new player ped opens a window of WINDOW cave 2 runs
-;                       (~20 s); every run counts it down.
+; Fix, three jumps into this cave (each over whole instructions of cave 2) and, in the Mandy
+; build only, the default-outfit put:
+;   0x8F69BA9 on_enter  (mov r12,[0xDCDBCB0], 7 bytes): the Mandy build jumps to asm/wardrobe.asm. That cave
+;                       opens the window of WINDOW cave 2 runs (~20 s) on a load. A switch between the two
+;                       protagonists leaves it closed, and while it is closed her worn pieces are copied into
+;                       the appearance table the switch rebuilds from. Its tail is asm/companion.asm, which
+;                       while Jason is the player points r12 at Mandy so this same pass streams and
+;                       dresses her. The Vicky build keeps the 1.1 on_enter
+;                       and opens the window on any new player ped. Every run counts the window down.
 ;   0x8F69E8E classify  (test eax,eax / je / cmp eax,r15d, 7 bytes; cave 2's "is this item's set foreign" helper,
 ;                       ZF=1 = foreign): inside the window every set but 0 and the default outfit is foreign, so any
 ;                       look without the default outfit is replaced (cave 2 already leaves a ped that wears the
 ;                       default outfit alone). Outside the window cave 2's own rule is kept (No clothing works).
+;   0x8F69E48 the Mandy build's default-outfit put is asm/loadclothes.asm: after the outfit is
+;                       queued, the saved clothing slots are queued on the same request. Vicky keeps
+;                       the plain put. The load window is unchanged.
 ;   0x8F69D5C not_ready (lea rdi,[0xB0F8B50], 7 bytes; cave 2's exit when (2) fails): unlock as the original, then on
 ;                       every 64th pass (the first one included, ~1.4 s) request the outfit stream the way No
 ;                       clothing's re-dress does (0x8F6A08F): 0x2D509D0(model name hash, &id) and, if the model is
@@ -99,6 +108,7 @@ request:
         times 0xC0 - ($ - $$) db 0xCC
 ; ---- +0xC0, from 0x8F69BA9 (after cave 2's lock call: rax rcx rdx rsi rdi r8-r11 and flags are free; test r12,r12
 ; follows)
+%ifdef VICKY
 on_enter:
         mov     r12, [rel RVA(0xDCDBCB0)]       ; the replaced instruction: player ped
         cmp     r12, [rel RVA(LASTPED)]
@@ -110,6 +120,11 @@ on_enter:
         je      .back
         dec     dword [rel RVA(LEFT)]
 .back:  jmp     RVA(0x8F69BB0)
+%else
+on_enter:
+        jmp     0x8F6B992                       ; asm/wardrobe.asm: r12 = player ped, then back to 0x8F69BB0.
+                                                ; rsp is 0 mod 16 here (cave 2 has just returned from its lock call).
+%endif
 
         times 0x100 - ($ - $$) db 0xCC
 ; ---- +0x100, from 0x8F69E8E: cave 2's helper (called; eax = an item's set, r15d = default outfit; may change ecx,
@@ -119,8 +134,16 @@ classify:
         jz      .ok
         cmp     eax, r15d
         je      .ok
+%ifdef VICKY
         cmp     dword [rel RVA(LEFT)], 0
         je      RVA(0x8F69E97)                  ; outside the window: cave 2's own rule (0x42DE0674 / own outfits)
-        cmp     eax, eax                        ; inside: foreign (ZF=1)
+%else
+        cmp     dword [rel RVA(LEFT)], 0
+        jne     .foreign
+        cmp     dword [rel RVA(0xE7C7ED8)], 0   ; asm/companion.asm: this pass dresses the companion
+        je      RVA(0x8F69E97)
+.foreign:
+%endif
+        cmp     eax, eax                        ; load window, or the companion pass: foreign (ZF=1)
         ret
 .ok:    jmp     RVA(0x8F69EB6)                  ; or ecx,1 / ret (ZF=0)

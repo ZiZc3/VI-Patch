@@ -38,11 +38,15 @@ text   | 0x8F6AB60 | 0x8F6AB9B   | Dismemberment 25%      | dism     | asm/gore_
 text   | 0x8F6AB60 | 0x8F6AB9B   | Dismemberment 50%      | dism     | asm/gore_dm_xml.asm (IMM 0.5), XML only
 text   | 0x8F6AB60 | 0x8F6AB9B   | Dismemberment 100%     | dism     | asm/gore_dm_xml.asm (IMM 1.0), XML only
 text   | 0x8F6ABA0 | 0x8F6ABBA   | No criminal profile    |          | asm/profile_lock.asm (site 0x5E29B10 crime + 6 B site 0x1642672 jbe->jmp, tier always 7, zero on the stack), XML + payload
-text   | 0x8F6AC00 | 0x8F6AD1E   | Mandy replaces Lucia   | charswap | asm/swapstream.asm
+text   | 0x8F6A940 | 0x8F6AB2F   | Mandy replaces Lucia   | charswap | asm/companion.asm (dress her while Jason is the player)
+text   | 0x8F6AC00 | 0x8F6AD27   | Mandy replaces Lucia   | charswap | asm/swapstream.asm
 text   | 0x8F6AC00 | 0x8F6AD1E   | Vicky replaces Lucia   | charswap | asm/swapstream.asm
 text   | 0x8F6AE00 | 0x8F6AE6D   | No clothing            |          |
 text   | 0x8F6AE70 | 0x8F6AFE0   | Custom radio           |          | radioinject/icon.ld icon hook, 312 B used. Stays here: in the own block the game closed on wheel scroll (it starts a game thread)
 text   | 0x8F6B000 | 0x8F6B3B1   | Freecam                |          | asm/freecam.asm
+text   | 0x8F6B400 | 0x8F6B4D7   | Mandy replaces Lucia   | charswap | asm/skinsave.asm, then asm/identity.asm (player_lucia id only)
+text   | 0x8F6B500 | 0x8F6B657   | Mandy replaces Lucia   | charswap | asm/loadclothes.asm (saved clothing slots on load)
+text   | 0x8F6B992 | 0x8F6BBFD   | Mandy replaces Lucia   | charswap | asm/wardrobe.asm
 text   | 0x8F6B700 | 0x8F6B744   | Custom radio           |          | radio/custom/offcave.asm (clone mode: tv.txt; written by radiocustom.elf)
 text   | 0x8F6B780 | 0x8F6B880   | Custom radio           |          | radio/custom/skipcave.asm (clone mode: tv.txt; written by radiocustom.elf)
 text   | 0x8F6B880 | 0x8F6B992   | Unlock hidden settings |          | names cave 2 / owntab
@@ -75,7 +79,7 @@ bss    | 0xE7C7500 | 0xE7C7BE8   | Unlock hidden settings |          | row recor
 bss    | 0xE7C7D00 | 0xE7C7D5C   | Unlock hidden settings |          | own row values (OWNTOG_VAL_0..22)
 bss    | 0xE7C7E00 | 0xE7C7E80   | Freecam                |          | state (struct fcst)
 bss    | 0xE7C7E80 | 0xE7C7EC0   | 120 Hz                 |          | hzopen state
-bss    | 0xE7C7EC0 | 0xE7C7ED8   | Mandy replaces Lucia   | charswap | swapstream state
+bss    | 0xE7C7EC0 | 0xE7C7EEC   | Mandy replaces Lucia   | charswap | swapstream state, companion pass, load window flag
 bss    | 0xE7C7EC0 | 0xE7C7ED8   | Vicky replaces Lucia   | charswap | swapstream state
 bss    | 0xE7C7F00 | 0xE7C7F08   | Weather fix            |          | Weather 3.3 key
 bss    | 0xE7C7F20 | 0xE7C7F30   | Unlock hidden settings |          | VI-PATCH requests (weather, time, season, cycle)
