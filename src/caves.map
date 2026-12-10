@@ -64,7 +64,7 @@ text   | 0x8F6A940 | 0x8F6AB60   | gta6-blinker           | ext      | haki6661/
 text   | 0x8F6AFE0 | 0x8F6B000   | gta6-blinker           | ext      | its 10 B chain cave (call block / jmp lock fn), in the gap between Custom radio and Freecam
 #
 bss    | 0xE7C5500 | 0xE7C5518   | Own block loader       |          | {u64 mmap, u32 req, u32 prot, u64 result}
-bss    | 0xE7C5520 | 0xE7C5540   | gta6-blinker           | ext      | 28 B of state (fraction, state, run-on, deadline, announcement distance, lock, tick)
+bss    | 0xE7C5518 | 0xE7C5600   | gta6-blinker           | ext      | the whole 232 B gap: 28 B of state at 0xE7C5520 (fraction, state, run-on, deadline, announcement distance, lock, tick); its measuring mode (file /data/gta6-blinker/measure) keeps a thread table of up to 128 B at 0xE7C5540; the rest is used by its test builds
 bss    | 0xE7C5600 | 0xE7C56D0   | Unlock hidden settings |          | row blocks 21-22 (Gore Dead Bodies, Dismemberment; 1.9.4)
 bss    | 0xE7C6000 | 0xE7C6B00   | Custom radio           |          | clone station (0x670) + asset copy (+0x700, up to 0x400)
 bss    | 0xE7C6B00 | 0xE7C6C10   | Gyro aim               |          | XML build state (gyro/xml) (no constants: its link.ld asserts an empty .rodata)
