@@ -83,6 +83,19 @@ bss    | 0xE7C7F80 | 0xE7C7F90   | FOV                    |          | percent t
 bss    | 0xE7C6F80 | 0xE7C6F88   | LPZ Framegen           | ext      | state (size not known: 8 B shown)
 bss    | 0xE7C7000 | 0xE7C7008   | LPZ Framegen           | ext      | state (size not known: 8 B shown)
 bss    | 0xE7C7F00 | 0xE7C7F08   | GTA VI TR              | ext      | state slot (issue #133)
+bss    | 0xE7C56D0 | 0xE7C6000   | gta6-carnames          | ext      | name texts (NUL-terminated strings, data only), 2352 B
+bss    | 0xE7C6C10 | 0xE7C6CC0   | gta6-carnames          | ext      | name texts, 176 B
+bss    | 0xE7C6F60 | 0xE7C6F80   | gta6-carnames          | ext      | name texts, 32 B
+bss    | 0xE7C6F88 | 0xE7C7000   | gta6-carnames          | ext      | name texts, 120 B
+bss    | 0xE7C70F0 | 0xE7C7180   | gta6-carnames          | ext      | name texts, 144 B
+bss    | 0xE7C71C0 | 0xE7C7200   | gta6-carnames          | ext      | name texts, 64 B
+bss    | 0xE7C7210 | 0xE7C72C0   | gta6-carnames          | ext      | name texts, 176 B
+bss    | 0xE7C7450 | 0xE7C7500   | gta6-carnames          | ext      | name texts, 176 B
+bss    | 0xE7C7BE8 | 0xE7C7D00   | gta6-carnames          | ext      | name texts, 280 B
+bss    | 0xE7C7D5C | 0xE7C7E00   | gta6-carnames          | ext      | name texts, 164 B
+bss    | 0xE7C7ED8 | 0xE7C7F00   | gta6-carnames          | ext      | name texts, 40 B
+bss    | 0xE7C7F30 | 0xE7C7F80   | gta6-carnames          | ext      | name texts, 80 B
+bss    | 0xE7C7F90 | 0xE7C8000   | gta6-carnames          | ext      | name texts, 112 B
 #
 own    | 0xE800000 | 0xE800600   | Gyro aim               |          | gyro/link.ld .text (stub + gyro), 1375 B used
 own    | 0xE800600 | 0xE800800   | Gyro aim               |          | gyro/link.ld .text2, 450 B used
