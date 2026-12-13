@@ -18,7 +18,7 @@ VI-Patch is a set of patches for Grand Theft Auto VI. Use them with [PS Patch Sy
 
 ## Patches
 
-- **Unlock FPS (XML only)**: 60 FPS at 60 Hz, or 120 FPS at 120 Hz (forced on in PS Patch System settings).
+- **Unlock FPS**: 60 FPS at 60 Hz, or up to 120 FPS at 120 Hz (XML: 120 Hz forced on in PS Patch System settings; payload: the 120 Hz switch). Use it instead of 60 FPS or 40 FPS.
 
 - **60 FPS**: removes the 30 fps cap. Needs 120 Hz forced on in PS Patch System settings.
 
@@ -102,7 +102,6 @@ VI-Patch is a set of patches for Grand Theft Auto VI. Use them with [PS Patch Sy
 Most patches work with **both**. A few don't:
 
 - 📦 **Payload only:** Custom radio · Unlock hidden settings · Third person FOV · Color filter · 120 Hz switch
-- 📄 **XML only:** Unlock FPS
 
 > [!NOTE]
 > Patches marked **(payload only)** or **(XML only)** in the list below only work with that one.
@@ -131,6 +130,7 @@ You need a PS5 with **[PS Patch System](https://github.com/illusionyy/ps-patch-s
 > ```ini
 > 60 FPS=1
 > 40 FPS=0
+> Unlock FPS=0
 > 120 Hz=1
 > 1080p=0
 > 720p=0
@@ -163,6 +163,17 @@ You need a PS5 with **[PS Patch System](https://github.com/illusionyy/ps-patch-s
 > Ultrawide 32:9=0
 > FOV=1
 > ```
+
+### Settings page
+
+While the payload runs, open **`http://<PS5 IP>:8790`** in a browser on a phone or PC on the same network (a notification shows the address when the payload starts). It lists **every patch** with a switch, so you don't have to edit `vipatch.txt` by hand:
+
+- **Patches**: switch patches on or off and press **Save**. Changes apply the next time GTA VI starts. Choosing one of a set (60 FPS / 40 FPS / Unlock FPS, 1080p / 720p, the PS5 Pro presets, the Ultrawide modes, the Weather fixes, Mandy / Vicky) turns the others off.
+- **Files**: edit `vipatch.txt`, `fov.txt`, `freecam.txt`, `gyro.txt`, `colorfilter.txt` and `radiovol.txt` as text.
+- **Log**: read `payload.log`.
+
+> [!NOTE]
+> The settings page has no password: anyone on your local network can open it while the payload runs.
 
 ### Payload Manager
 

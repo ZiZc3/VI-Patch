@@ -458,6 +458,7 @@ static const struct pline gCRG[] = {
 static const struct pgroup GROUPS[] = {
   {"60 FPS", 1, 5, g0},
   {"40 FPS", 0, 7, g40},
+  {"Unlock FPS", 0, 5, g0},   /* the XML Unlock FPS: the 60 FPS lines without the payload's 120 Hz pacing (vipatch.c hz_pacing) */
   {"1080p", 0, 1, g1},
   {"720p", 0, 1, g720},
   {"First person", 0, 2, g2},
