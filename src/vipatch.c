@@ -164,7 +164,7 @@ static void load_config(int n) {
                        "# Use 60 FPS OR 40 FPS, not both.\n"
                        "# 120 Hz = the payload switches the video output to 120 Hz itself (no PS Patch System needed; the display must support it).\n"
                        "# First person: R3 + D-pad Right. No clothing: R3 + D-pad Down. Freecam: R3 + D-pad Left.\n"
-                       "# NPC no clothing: R3 + D-pad Up near a person: clothes off, again: back on.\n"
+                       "# NPC no clothing: R3 + D-pad Up near a person: clothes off, again: back on. L3 + D-pad Up: everyone within 30 m.\n"
                        "# Radio: L3 + D-pad Right/Left = next/previous song on Custom. In the wheel on Custom: R2 / L2 = next/previous song, L3 = next folder (subfolders of radio/).\n"
                        "# Gyro aim: VI-PATCH tab > Camera > Gyro Aim (hold L2 on foot, turn the controller); more in gyro.txt.\n"
                        "# FOV: field of view from fov.txt (third person, fov=150), changed live while you play.\n"
@@ -2832,13 +2832,19 @@ static void npc_events(void) {
         if (phys_rw(g_base + NPC_S + 0x60 + (g_npc_ev % 16) * 16, e, 16, 0)) return;
         g_npc_ev++;
         if (e[0] != g_npc_ev) continue;
-        switch (e[1]) {                               /* e[2]: 1 = undress, 2 = dress; e[3]: applied */
+        if (e[2] >= 3 && e[1] < 7) {                  /* everyone (3 / 4): one notification at the start and the end */
+            if (e[1] == 1) notify("NPC no clothing: nobody within 30 m");
+            continue;
+        }
+        switch (e[1]) {                               /* e[2]: 1 / 3 = undress, 2 / 4 = dress; e[3]: applied / people */
         case 1: notify("NPC no clothing: nobody within 20 m"); break;
         case 2: notify("NPC no clothing: no free outfit slot"); break;
         case 3: notify("NPC no clothing: this person's look could not be read"); break;
         case 4: notify("NPC no clothing: the outfit change failed"); break;
         case 5: notify(!e[3] ? "NPC no clothing: the outfit change did not apply" : e[2] == 2 ? "NPC no clothing: clothes back on" : "NPC no clothing: clothes off"); break;
         case 6: notify("NPC no clothing: the outfit change timed out"); break;
+        case 7: notify(e[2] == 4 ? "NPC no clothing: dressing %u people..." : "NPC no clothing: undressing %u people nearby...", e[3]); break;
+        case 8: notify(e[2] == 4 ? "NPC no clothing: %u people dressed again" : "NPC no clothing: %u people undressed", e[3]); break;
         }
     }
 }
@@ -2898,7 +2904,7 @@ static void npc_tick_payload(void) {
     }
     g_npc_hook = 1; phys_rw(g_base + NPC_S + 0x58, &g_npc_ev, 4, 0);
     lg("NPC no clothing: applied");
-    notify("NPC no clothing: R3 + D-pad Up next to a person");
+    notify("NPC no clothing: R3 + D-pad Up nearest person, L3 + D-pad Up everyone nearby");
 }
 
 static void game_loop(pid_t pid, uint64_t base, const struct pgroup *fovg) {

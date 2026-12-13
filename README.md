@@ -60,7 +60,7 @@ VI-Patch is a set of patches for Grand Theft Auto VI. Use them with [PS Patch Sy
 
 - **No clothing**: hold **D-pad Down** and press **R3** to take the clothes off. Do it again to put them back on. Works on Jason and Lucia.
 
-- **NPC no clothing (payload only)**: hold **D-pad Up** and press **R3** next to a person: the nearest one (within 20 m) takes the clothes off; do it again next to them to put the clothes back on. Story mode, game version 01.002.001.
+- **NPC no clothing (payload only)**: hold **D-pad Up** and press **R3** next to a person: the nearest one (within 20 m) takes the clothes off; do it again next to them to put the clothes back on. Hold **D-pad Up** and press **L3** for everyone within 30 m (the 32 nearest, nearest first, one after the other); press it again to dress them all again. Story mode, game version 01.002.001.
 
 - **Freecam**: press **R3** + **D-pad Left** to fly the camera freely, and again to go back. **Left stick** moves, **right stick** looks, **R1** / **L1** go up / down, hold **R2** to go faster or **L2** to go slower, **D-pad Up** / **Down** double or halve the speed (with the payload it is kept in `/data/vi-patch/freecam.txt`). The game keeps running and the character stays where it is. Made by [SoftCastleCode](https://github.com/SoftCastleCode).
 

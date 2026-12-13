@@ -2,6 +2,9 @@
  *
  * R3 + D-pad Up: the person nearest to the player (pool 3, within NS_RANGE m) loses its clothes; the same combo near
  * a person we undressed puts its clothes back (the pieces it wore are kept in NS.looks, NS_LOOKS people at most).
+ * L3 + D-pad Up: everyone within NS_RANGE_ALL m (the NS_Q nearest), nearest first, one after the other (one look
+ * streams at a time); again: everyone we undressed gets dressed again, nearest first. People whose clothes could not
+ * be read are left alone.
  *
  * Entry: the payload points site 0x6C7C1FB (`lea rdi, script lock` / `call 0x1050` in the script native at
  * 0x6C7C1D0, the player's coords, called by the scripts every frame; the same site as "No clothing") at npc_entry.
@@ -26,8 +29,9 @@ struct Look { u32 handle, state, n, _p; struct Piece p[64]; };   /* state 1 = un
 
 #define NS_MAGIC 0x5343504Eu                          /* "NPCS": the payload wrote the fields below */
 #define NS_EVN   16
-#define NS_LOOKS 8
-struct NS {                                           /* NS_S (own block), 0x2000 B reserved */
+#define NS_LOOKS 32
+#define NS_Q     32
+struct NS {                                           /* NS_S (own block), 0x8000 B reserved */
     u32 magic;      /* +00 payload */
     u32 on;         /* +04 payload: 1 = combos active */
     u64 cont;       /* +08 payload: where the site went before (absolute) */
@@ -48,14 +52,18 @@ struct NS {                                           /* NS_S (own block), 0x200
     u32 evseq;      /* +58 events written */
     u32 nextlook;   /* +5C */
     u32 ev[NS_EVN][4];   /* +60 {seq, code, a, b}: read by the payload */
+    u32 qmode;           /* +160 0 = no queue, 3 = undress everyone, 4 = dress everyone */
+    u32 qn, qi, qok;     /* +164 queue length, next, applied */
+    u32 q[NS_Q];         /* +170 ped handles, nearest first */
     struct Look looks[NS_LOOKS];
 };
-/* events: a = what (1 undress, 2 dress) unless noted */
-enum { EV_NOPED = 1, EV_NOSLOT, EV_CAPFAIL, EV_FINFAIL, EV_APPLIED /* b = applied */, EV_TIMEOUT };
+/* events: a = what (1 undress, 2 dress, 3 / 4 the same for everyone) unless noted */
+enum { EV_NOPED = 1, EV_NOSLOT, EV_CAPFAIL, EV_FINFAIL, EV_APPLIED /* b = applied */, EV_TIMEOUT,
+       EV_ALLSTART /* b = queued */, EV_ALLDONE /* b = applied */ };
 
 extern struct NS NS_S H;
 _Static_assert(__builtin_offsetof(struct NS, evseq) == 0x58 && __builtin_offsetof(struct NS, ev) == 0x60, "payload reads these");
-_Static_assert(sizeof(struct NS) <= 0x2000, "NS_S reservation");
+_Static_assert(sizeof(struct NS) <= 0x8000, "NS_S reservation");
 extern u8 G_PAD0[] H;                                 /* pad 0, held bits u32 +0x30 (L3 0x200, R3 0x400, Up 0x1000) */
 extern u8 G_SCRIPTLOCK[] H, G_OUTFITLOCK[] H, G_OUTFITSLOTS[] H;
 extern u32 G_OUTFITINVALID H;
@@ -82,6 +90,8 @@ extern u8 G_FCOPY4[] H, G_FNOP[] H;
 
 #define COMBO     0x1400u                             /* R3 + D-pad Up */
 #define NS_RANGE  20.0f                               /* metres */
+#define COMBO_ALL    0x1200u                          /* L3 + D-pad Up */
+#define NS_RANGE_ALL 30.0f
 
 static inline u64 rdtsc(void) { u32 lo, hi; __asm__ volatile("rdtsc" : "=a"(lo), "=d"(hi)); return ((u64)hi << 32) | lo; }
 static u64 ms_since(u64 t0) { u64 k = NS_S.tsc_ms ? NS_S.tsc_ms : 1600000; return (rdtsc() - t0) / k; }
@@ -236,6 +246,7 @@ static void step(void) {
     if (applied) { u8 *pc = G_COMP32(s->target); if (pc) G_APPPOST(pc); }
     G_UNLOCK(G_SCRIPTLOCK);
     G_RELEASE(h);
+    if (s->what >= 3) { if (applied) s->qok++; return; }   /* everyone: one event at the end */
     ev(EV_APPLIED, s->what, applied);
 }
 
@@ -256,6 +267,7 @@ static int undress(u8 *t, u32 what) {
     if (!L) L = look_new();
     int n = capture_look(t, L);
     L->handle = th; L->n = n > 0 ? (u32)n : 0; L->state = 0;
+    if (what == 3 && n <= 0) { L->handle = 0; return -1; }   /* everyone: only people we can dress again */
     if (prepare(t, 0, what)) return -1;
     L->state = 1;
     return 0;
@@ -276,15 +288,67 @@ static void act(void) {
     if (L && L->state == 1) dress(t, L, 2); else undress(t, 1);
 }
 
+/* put ped handle th at distance d into the queue, nearest first; when full, the farthest one drops out */
+static void q_add(float *qd, u32 th, float d) {
+    struct NS *s = &NS_S;
+    u32 n = s->qn;
+    if (n == NS_Q) { if (d >= qd[n - 1]) return; n--; }
+    u32 k = n;
+    while (k && qd[k - 1] > d) { qd[k] = qd[k - 1]; s->q[k] = s->q[k - 1]; k--; }
+    qd[k] = d; s->q[k] = th; s->qn = n + 1;
+}
+/* L3 + Up: queue everyone we undressed (dress them), or else everyone in range (undress them); nearest first */
+static void act_all(void) {
+    struct NS *s = &NS_S;
+    u8 *me = G_PLAYERPED;
+    if (!me) return;
+    float a[3], qd[NS_Q];
+    pos(me, a);
+    s->qn = s->qi = s->qok = 0;
+    for (int i = 0; i < NS_LOOKS; i++) {
+        struct Look *L = &s->looks[i];
+        u8 *e = L->handle && L->state == 1 ? ped_by_handle(L->handle) : 0;
+        if (e) q_add(qd, L->handle, dist2(a, e));
+    }
+    if (s->qn) { s->qmode = 4; ev(EV_ALLSTART, 4, s->qn); return; }
+    u8 *pool = G_POOLS[3];
+    if (!pool) return;
+    u32 cap = *(u32 *)(pool + 0xC);
+    for (u32 i = 0; i < cap && i < 0x20000; i++) {
+        u8 *e = pool_obj(3, i);
+        if (!e || e == me) continue;
+        float d = dist2(a, e);
+        if (d < NS_RANGE_ALL * NS_RANGE_ALL) q_add(qd, *(u32 *)(e + 0x9C), d);
+    }
+    if (!s->qn) { ev(EV_NOPED, 3, 0); return; }
+    s->qmode = 3; ev(EV_ALLSTART, 3, s->qn);
+}
+/* next person of the queue: one person per call (so a run of failures cannot flood the 16-event ring) */
+static void queue_step(void) {
+    struct NS *s = &NS_S;
+    if (s->qi < s->qn) {
+        u32 th = s->q[s->qi++];
+        u8 *t = ped_by_handle(th);
+        if (!t) return;
+        if (s->qmode == 4) { struct Look *L = look_of(th); if (L && L->state == 1) dress(t, L, 4); }
+        else undress(t, 3);
+        return;
+    }
+    ev(EV_ALLDONE, s->qmode, s->qok);
+    s->qmode = 0; s->qn = s->qi = 0;
+}
+
 H void npc_tick(void) {
     struct NS *s = &NS_S;
     if (s->magic != NS_MAGIC) return;
     if (__atomic_exchange_n(&s->busy, 1, __ATOMIC_ACQUIRE)) return;   /* one script thread at a time */
     u32 held = *(volatile u32 *)(G_PAD0 + 0x30);
-    u32 combo = (held & COMBO) == COMBO;
-    int edge = combo && !s->prev;
-    s->prev = combo;
-    if (s->pending) step();                          /* a combo while a look streams is ignored */
+    u32 combo = (held & COMBO) == COMBO, all = (held & COMBO_ALL) == COMBO_ALL;
+    int edge = combo && !s->prev, edge_all = all && !s->prev_all;
+    s->prev = combo; s->prev_all = all;
+    if (s->pending) step();                          /* a combo while a look streams / the queue runs is ignored */
+    else if (s->qmode) queue_step();
+    else if (edge_all && s->on) act_all();
     else if (edge && s->on) act();
     __atomic_store_n(&s->busy, 0, __ATOMIC_RELEASE);
 }
