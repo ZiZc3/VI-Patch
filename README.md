@@ -60,6 +60,8 @@ VI-Patch is a set of patches for Grand Theft Auto VI. Use them with [PS Patch Sy
 
 - **No clothing**: hold **D-pad Down** and press **R3** to take the clothes off. Do it again to put them back on. Works on Jason and Lucia.
 
+- **NPC no clothing (payload only)**: hold **D-pad Up** and press **R3** next to a person: the nearest one (within 20 m) takes the clothes off; do it again next to them to put the clothes back on. Hold **D-pad Up** and press **L3** for everyone within 30 m (the 32 nearest, nearest first, one after the other); press it again to dress them all again. Story mode, game version 01.002.001.
+
 - **Freecam**: press **R3** + **D-pad Left** to fly the camera freely, and again to go back. **Left stick** moves, **right stick** looks, **R1** / **L1** go up / down, hold **R2** to go faster or **L2** to go slower, **D-pad Up** / **Down** double or halve the speed (with the payload it is kept in `/data/vi-patch/freecam.txt`). The game keeps running and the character stays where it is. Made by [SoftCastleCode](https://github.com/SoftCastleCode).
 
 - **Gyro aim**: aim by moving your controller. Hold **L2** in third person, first person and when aiming down sights (**R3** while aiming in first person). In the payload it is the **Gyro Aim** row in the **VI-PATCH** tab (off by default). The **Camera** tab has separate **Gyro Sensitivity X** and **Gyro Sensitivity Y** sliders for the left/right and up/down sensitivity.
@@ -101,7 +103,7 @@ VI-Patch is a set of patches for Grand Theft Auto VI. Use them with [PS Patch Sy
 
 Most patches work with **both**. A few don't:
 
-- 📦 **Payload only:** Custom radio · Unlock hidden settings · Third person FOV · Color filter · 120 Hz switch
+- 📦 **Payload only:** Custom radio · Unlock hidden settings · Third person FOV · Color filter · 120 Hz switch · NPC no clothing
 - 📄 **XML only:** Unlock FPS
 
 > [!NOTE]
@@ -151,6 +153,7 @@ You need a PS5 with **[PS Patch System](https://github.com/illusionyy/ps-patch-s
 > Weather fix=1
 > Weather fix Classic=0
 > No clothing=0
+> NPC no clothing=0
 > Mandy replaces Lucia=0
 > Vicky replaces Lucia=0
 > Close game fix=0
@@ -193,4 +196,5 @@ Install and update the payload from **[PS5 Payload Manager](https://github.com/i
 - **[Swordpdf](https://github.com/Swordpdf/ps5-mvfg)**: the 120 Hz timing used by the payload
 - **[mackron / dr_libs](https://github.com/mackron/dr_libs)** and **Sean Barrett / stb_vorbis**: the MP3, FLAC, WAV and OGG decoders of Custom radio (public domain)
 - **[Gyro4All](https://github.com/gfgerard/Gyro4All)** by gfgerard: the camera method behind Gyro aim (MIT)
+- **[OnlyMoisties / gta6-menu-base](https://github.com/OnlyMoisties/gta6-menu-base)**: the outfit calls behind NPC no clothing
 - **[lowbit](https://github.com/lowbit)**: the work behind the song name in the wheel, R2 / L2 skip, live broadcast and loudness levelling of Custom radio, and Custom in stereo
