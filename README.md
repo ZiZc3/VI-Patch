@@ -29,6 +29,7 @@ VI-Patch is a set of patches for Grand Theft Auto VI. Use them with [PS Patch Sy
 - **720p**: renders at 720p instead of 1440p, Use it together with 60 FPS.
 
 - **PS5 Pro (TAA / PSSR) preset**: The game uses the base PS5 graphics preset, for more FPS. **with TAA** gives the most FPS; **with PSSR** keeps the Pro's PSSR upscaler Use only one. Made By [Criminal](https://github.com/TheaCriminal) and Raul.
+- **PSSR auto exposure** (PS5 Pro with PSSR only): reduces the sky flashing when you drive fast, without switching to TAA. A few faint flashes can remain.
 
 - **Ultrawide 21:9 / 32:9**: for ultrawide monitors. The game renders 21:9 or 32:9 squeezed into the 16:9 signal (the PS5 only outputs 16:9), and your monitor stretches it back. Not compatible with Third person FOV patch.
 
@@ -157,6 +158,7 @@ You need a PS5 with **[PS Patch System](https://github.com/illusionyy/ps-patch-s
 > Uncensored=0
 > PS5 preset on PS5 Pro with PSSR=0
 > PS5 preset on PS5 Pro with TAA=0
+> PSSR auto exposure=0
 > No Dark Edges=0
 > Unlock hidden settings=1
 > Ultrawide 21:9=0
