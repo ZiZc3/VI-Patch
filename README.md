@@ -123,7 +123,7 @@ You need a PS5 with **[PS Patch System](https://github.com/illusionyy/ps-patch-s
 
 1. Send `vi-patch.elf` with your payload loader **before** you start the game.
 2. Start the game.
-3. 60 FPS and Weather fix on by default. and you can enable other patches in `/data/vi-patch/vipatch.txt`
+3. 60 FPS and Weather fix are on by default, and you can enable other patches in `/data/vi-patch/vipatch.txt`
 
 > [!TIP]
 > **Choose your patches** in `/data/vi-patch/vipatch.txt` (made on the first run). Set a patch to `1` for on or `0` for off, then send the payload again before you start the game.
