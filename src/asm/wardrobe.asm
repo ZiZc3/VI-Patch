@@ -23,6 +23,9 @@
 ; 1.9: write only the descriptor (record+8 -> piece id), not the entry copy at entry+0x50
 ; (from ZiZc3/VI-Patch#246 by OfficerMeido). Writing entry+0x50 fought the game over temporary
 ; pieces such as weapon slings and stash bags, causing them to flicker on and off.
+; 2.0: cache Mandy's current HAIR (u32 0xE7C7EE8) and HAIRCOL (u32 0xE7C7EEC) pieces while
+; synced so skinsave.asm preserves barber haircuts/dyes across clothing, accessory, and mission
+; outfit changes; clear both on load (.open).
 ;
 ; The tail jumps to asm/companion.asm. When the player is Jason that cave points r12 at Mandy
 ; for this pass, so cave 2 streams her outfit and dresses the companion instead of returning
@@ -44,7 +47,11 @@ org CAVE
 %define TICK    0xE7C7EC0
 %define LASTPED 0xE7C7EC8
 %define LEFT    0xE7C7ED0
-%define LASTID  0xE7C7EE0               ; u32: [LASTPED+0x9C] (slot + generation)
+%define LASTID     0xE7C7EE0            ; u32: [LASTPED+0x9C] (slot + generation)
+%define SAVED_HAIR 0xE7C7EE8            ; u32: Mandy's last worn HAIR piece (0x864B03AE)
+%define SAVED_HCOL 0xE7C7EEC            ; u32: Mandy's last worn HAIRCOL piece (0x83BC550A)
+%define HAIR       0x864B03AE
+%define HAIRCOL    0x83BC550A
 %define WINDOW  900
 %define POOL    0xDCECE80               ; ped pool: base +0, stride u32 +8, slot cap u32 +0xC
 %define SLOTS   0xDCECE4C               ; ECS slots per entity
@@ -72,6 +79,7 @@ enter:
 .open:  mov     dword [rel RVA(LEFT)], WINDOW
         xor     eax, eax
         mov     [rel RVA(TICK)], eax
+        mov     [rel RVA(SAVED_HAIR)], rax      ; clear SAVED_HAIR + SAVED_HCOL on load
 .store: mov     [rel RVA(LASTPED)], r12
         mov     eax, [r12+0x9C]
         mov     [rel RVA(LASTID)], eax
@@ -194,20 +202,25 @@ sync:
         cmp     eax, r14d
         jae     .next
         mov     r11d, [rdx+4]                   ; piece id
-        mov     esi, eax
-        mov     edi, 0xAAAAAAAB
-        imul    rsi, rdi
-        shr     rsi, 0x21                       ; slot / 3
-        lea     ecx, [rsi+rsi*2]
-        sub     eax, ecx                        ; slot % 3
-        mov     rcx, [r8+rsi*8+0x168]
+        xor     edx, edx
+        push    3
+        pop     rcx
+        div     ecx                             ; eax = slot / 3, edx = slot % 3
+        mov     rcx, [r8+rax*8+0x168]
         test    rcx, rcx
         jz      .next
-        imul    esi, eax, 0x28
+        imul    esi, edx, 0x28
         mov     rdi, [rcx+rsi+8]                ; descriptor (skip entry+0x50 to avoid temporary-piece flicker)
         test    rdi, rdi
         jz      .next
-        cmp     dword [rdi], r11d
+        mov     eax, [rdi+0xC]                  ; category
+        cmp     eax, HAIR
+        jne     .chc
+        mov     [rel RVA(SAVED_HAIR)], r11d
+.chc:   cmp     eax, HAIRCOL
+        jne     .wr
+        mov     [rel RVA(SAVED_HCOL)], r11d
+.wr:    cmp     dword [rdi], r11d
         je      .next
         mov     dword [rdi], r11d
 .next:  inc     r10d

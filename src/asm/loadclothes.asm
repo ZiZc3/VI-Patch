@@ -12,18 +12,11 @@
 ;
 ; This cave is that put. It still queues the default outfit (that is what brings Mandy's head,
 ; hair and body; asm/skinsave.asm does the same when look-rules runs). It then queues every
-; other saved slot back onto the same request, and cave 2 finalizes. Heads, eyes, body, hair
-; and hair color are left off that second pass so Lucia's saved body is not put back on.
-; The set hash is not rewritten. The game's own outfit apply assigns the set, and once any
-; slot carries the default outfit cave 2 stops, so this runs on the load rather than every
-; frame. It also runs when asm/companion.asm sets u32 0xE7C7ED8 (Mandy is the companion and
-; Jason is the player) and when a slot still has the autosave set 0x42DE0674, which is the
-; switch onto her after that look was left foreign. Any other closed-window put stays the
-; original one, so a story outfit and No clothing still resolve to the default outfit.
-;
-; Console, 2026-12-09: opening the window on a dressed Mandy kept all 42 worn piece ids,
-; each still the only piece in its category. The default outfit added five categories that
-; look did not have. It did not replace the ones she was already wearing.
+; other saved slot back onto the same request, and cave 2 finalizes. Heads, eyes, and body skin
+; are always skipped so Lucia's saved body is not put back on. Hair and hair color are skipped
+; only when they are Lucia's default hair family (item+4 == 0xA0A8A4CA, covering 0xC3705DC9 and
+; its hat variants) or Lucia's default hair color (0xAFA8B4C2), so barber haircuts and dyes on
+; Mandy survive save loads and companion redresses (and are cached in SAVED_HAIR / SAVED_HCOL).
 ;
 ; Entered in place of `call 0x5C349E0` at 0x8F69E48. rdi, esi, edx and ecx are that call's
 ; arguments. rbx is the appearance component and ebp the outfit handle; both are callee-saved
@@ -36,28 +29,34 @@ bits 64
 org CAVE
 %define RVA(x) ($$ + (x) - CAVE)
 
-%define TICK    0xE7C7EC0
-%define LEFT    0xE7C7ED0
-%define FORCE   0xE7C7ED8          ; asm/companion.asm, this pass only
-%define PUT     0x5C349E0
-%define AUTOSAVE 0x42DE0674
-%define HEADS   0x378AD10C
-%define EYES    0xEA24B45E
-%define BODYUP  0x3817131D
-%define BODYLO  0x44925BFD
-%define HAIR    0x864B03AE          ; piece 0x4F8B73EB, the hair skinsave puts back
-%define HAIRCOL 0x83BC550A          ; piece 0x5D788B10
+%define TICK        0xE7C7EC0
+%define LEFT        0xE7C7ED0
+%define FORCE       0xE7C7ED8           ; asm/companion.asm, this pass only
+%define SAVED_HAIR  0xE7C7EE8
+%define SAVED_HCOL  0xE7C7EEC
+%define ITEMDB      0xE55FB00
+%define FIND_ITEM   0x42DEB0
+%define PUT         0x5C349E0
+%define AUTOSAVE    0x42DE0674
+%define HEADS       0x378AD10C
+%define EYES        0xEA24B45E
+%define BODYUP      0x3817131D
+%define BODYLO      0x44925BFD
+%define HAIR        0x864B03AE
+%define HAIRCOL     0x83BC550A
+%define LUCIA_HFAM  0xA0A8A4CA          ; base hair hash (+4) of Lucia's default hair family
+%define LUCIA_HCOL  0xAFA8B4C2          ; Lucia's default hair color
 
         mov     dword [rel RVA(TICK)], 0        ; next not_ready (if save script overwrites) requests immediately
         sub     rsp, 8                          ; entry is 8 (mod 16); the put wants 0
         call    RVA(PUT)
         add     rsp, 8
+        test    rbx, rbx
+        jz      .back
         cmp     dword [rel RVA(LEFT)], 0
         jne     .apply
         cmp     dword [rel RVA(FORCE)], 0
         jne     .apply
-        test    rbx, rbx
-        jz      .back
         mov     r11d, [rbx + 0x160]             ; a closed-window put keeps clothes only for an autosave look
         cmp     r11d, 80
         ja      .back
@@ -65,26 +64,15 @@ org CAVE
 .seek:  cmp     r10d, r11d
         jae     .back
         mov     eax, r10d
-        mov     edx, 0xAAAAAAAB
-        imul    rax, rdx
-        shr     rax, 0x21
-        lea     ecx, [eax + eax*2]
-        mov     edx, r10d
-        sub     edx, ecx
-        mov     rcx, [rbx + rax*8 + 0x168]
-        test    rcx, rcx
-        jz      .seekn
-        imul    edx, edx, 0x28
-        mov     rcx, [rcx + rdx + 8]
+        call    get_desc                        ; rcx = descriptor or 0 (preserves r10, r11)
         test    rcx, rcx
         jz      .seekn
         cmp     dword [rcx + 0x10], AUTOSAVE
         je      .apply
 .seekn: inc     r10d
-        jmp     .seek
-.apply: test    rbx, rbx
-        jz      .back
-        push    rax                             ; default put's al, for the test after this call
+        jmp     short .seek
+.back:  ret
+.apply: push    rax                             ; default put's al, for the test after this call
         push    r12
         push    r13
         push    r14
@@ -94,26 +82,23 @@ org CAVE
         cmp     r13d, 80
         ja      .out
         xor     r14d, r14d
-.loop:  cmp     r14d, r13d
+        jmp     short .chk
+.next:  inc     r14d
+.chk:   cmp     r14d, r13d
         jae     .out
         mov     eax, r14d
-        mov     edx, 0xAAAAAAAB
-        imul    rax, rdx
-        shr     rax, 0x21                       ; slot / 3
-        lea     ecx, [eax + eax*2]
-        mov     edx, r14d
-        sub     edx, ecx                        ; slot % 3
-        mov     rcx, [rbx + rax*8 + 0x168]
+        call    get_desc                        ; rcx = descriptor or 0
         test    rcx, rcx
         jz      .next
-        imul    edx, edx, 0x28
-        mov     r11, [rcx + rdx + 8]            ; descriptor
-        test    r11, r11
-        jz      .next
-        mov     r10d, [r11]                     ; piece id
+        mov     r10d, [rcx]                     ; piece id
         test    r10d, r10d
         jz      .next
-        mov     eax, [r11 + 0xC]                ; category
+        mov     edx, [rcx + 4]                  ; component type, the put's second dword
+        test    edx, edx
+        jz      .next
+        mov     [rsp], r10d
+        mov     [rsp + 4], edx
+        mov     eax, [rcx + 0xC]                ; category
         cmp     eax, HEADS
         je      .next
         cmp     eax, EYES
@@ -123,24 +108,44 @@ org CAVE
         cmp     eax, BODYLO
         je      .next
         cmp     eax, HAIR
-        je      .next
-        cmp     eax, HAIRCOL
-        je      .next
-        mov     ecx, [r11 + 4]                  ; component type, the put's second dword
-        test    ecx, ecx
+        jne     .chc
+        mov     rdi, [rel RVA(ITEMDB)]
+        mov     esi, r10d
+        call    RVA(FIND_ITEM)                  ; clobbers r10/r11; pair is safe at [rsp]
+        test    rax, rax
         jz      .next
-        mov     [rsp], r10d
-        mov     [rsp + 4], ecx
-        lea     rdi, [rsp]
+        cmp     dword [rax + 4], LUCIA_HFAM     ; skip Lucia's default hair family
+        je      .next
+        mov     eax, [rsp]
+        mov     [rel RVA(SAVED_HAIR)], eax
+        jmp     short .put
+.chc:   cmp     eax, HAIRCOL
+        jne     .put
+        cmp     r10d, LUCIA_HCOL                ; skip Lucia's default hair color
+        je      .next
+        mov     [rel RVA(SAVED_HCOL)], r10d
+.put:   lea     rdi, [rsp]
         mov     esi, r12d
         xor     edx, edx
         xor     ecx, ecx
         call    RVA(PUT)
-.next:  inc     r14d
-        jmp     .loop
+        jmp     short .next
 .out:   add     rsp, 8
         pop     r14
         pop     r13
         pop     r12
         pop     rax
-.back:  ret
+        ret
+
+; Descriptor pointer for slot eax in appearance comp rbx -> rcx (or 0). Preserves rbx, r10-r14.
+get_desc:
+        xor     edx, edx
+        push    3
+        pop     rcx
+        div     ecx                             ; eax = slot / 3, edx = slot % 3
+        mov     rcx, [rbx + rax*8 + 0x168]
+        test    rcx, rcx
+        jz      .z
+        imul    edx, edx, 0x28
+        mov     rcx, [rcx + rdx + 8]
+.z:     ret
