@@ -1,0 +1,8 @@
+gta-radio.elf
+test/image.bin
+test/radio*/
+test/host
+test/hostaway
+test/out.f32
+test/part.*
+__pycache__/
